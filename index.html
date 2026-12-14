@@ -1,4 +1,4 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>주문형 발주 자동채번</title></head><body>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>주문형 발주 자동채번</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#101418"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="자동채번"></head><body>
 <meta name="claude:search" content="주문형 상판변경 테이블 발주를 등록하면 발주 상품마다 채번코드를 순차로 자동 부여하는 사내 도구입니다. 발주리스트 표, 새 발주 등록 양식, 발주서 보기와 PDF, 관리자 탭으로 구성되며 여러 사람이 동시에 등록해도 번호가 겹치지 않게 처리합니다. 발주 관리, 제조번호 채번, 주문서 대장과 비슷한 도구입니다.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -194,6 +194,56 @@ tr.grp td{border-top:2px solid var(--ink)}
 
 <dialog id="vdlg"><div class="edbar"><b id="vtitle">발주서</b><button class="btn sm" id="vclose">닫기</button></div><div id="vbody"></div><div class="vfoot" id="vfoot"></div></dialog>
 <dialog id="edlg"><div class="edbar"><b id="edtitle">발주 수정</b><span class="hint">저장하면 기존 발주서는 '수정전'으로 남고, 수정본이 새로 등록됩니다.</span><button class="btn sm" id="edclose">닫기</button></div><div id="edbody"></div></dialog>
+<style>
+/* ---------- 휴대폰 화면 (PC 화면은 그대로) ---------- */
+@media(max-width:640px){
+  .wrap{padding-block:12px 40px}
+  h1{font-size:24px}
+  .top{align-items:center;padding-bottom:8px}
+  #ghBar{margin:8px 12px 0;padding:6px 10px;font-size:13px}
+  #ghBar .lg{display:none}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;margin:10px 0 12px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{flex:none;padding:8px 12px;font-size:14px}
+  /* 발주리스트: 표 → 카드 */
+  #v-list .scroll{border:0;overflow:visible}
+  #v-list table:has(#tb){display:block;min-width:0;width:100%}
+  #v-list table:has(#tb) thead{display:none}
+  #tb{display:block}
+  #tb tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:10px 12px;border:1px solid var(--rule);border-top:0;background:var(--bg)}
+  #tb tr.grp{border-top:2px solid var(--ink);margin-top:10px;border-radius:10px 10px 0 0}
+  #tb tr.pv{background:#F6EA92}
+  #tb td,#tb td.cu,#tb td.ob{display:block;border:0!important;padding:0;max-width:none;overflow:visible;white-space:normal;background:none!important;text-align:left}
+  #tb td:empty{display:none}
+  #tb td:nth-child(1){order:1;font-size:17px}
+  #tb td:nth-child(2){order:2;color:var(--mute);font-size:13px}
+  #tb td:nth-child(11){order:3;margin-left:auto}
+  #tb td:nth-child(11) input{width:22px;height:22px}
+  #tb td:nth-child(11)::before{content:"메일 ";font-size:12px;color:var(--mute);vertical-align:middle}
+  #tb td:nth-child(3){order:4;flex-basis:100%;font-weight:700;font-size:15px}
+  #tb td:nth-child(4){order:5;flex-basis:100%;color:var(--mute);font-size:13px}
+  #tb td:nth-child(5){order:6;font-weight:700}
+  #tb td:nth-child(6){order:7}
+  #tb td:nth-child(6)::before{content:"× "}
+  #tb td:nth-child(10){order:8;margin-left:auto;font-size:13px;color:var(--mute)}
+  #tb td:nth-child(7){order:9;flex-basis:100%;font-size:17px;padding:2px 0}
+  #tb td:nth-child(8){order:10;font-size:13px}
+  #tb td:nth-child(8)::before{content:"납품요청 ";color:var(--mute)}
+  #tb td:nth-child(9){order:11;font-size:13px}
+  #tb td:nth-child(9)::before{content:"몸체 ";color:var(--mute)}
+  #tb td:nth-child(12),#tb td:nth-child(13),#tb td:nth-child(14){order:12;font-size:13px}
+  #tb td:nth-child(12)::before{content:"입고 ";color:var(--mute)}
+  #tb td:nth-child(13)::before{content:"출고 ";color:var(--mute)}
+  #tb td:nth-child(14)::before{content:"출고처 ";color:var(--mute)}
+  #tb td[colspan]{flex-basis:100%}
+  #tb td[colspan]::before{content:none}
+  /* 발주서 보기: 종이 양식은 옆으로 밀어서 보기 */
+  #v-form{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  dialog{max-width:calc(100vw - 16px);margin:auto}
+  dialog .paper,#v-form .paper{overflow-x:auto;-webkit-overflow-scrolling:touch;padding:10px}
+  .paper .pt{font-size:13px}
+}
+</style>
 <script>
 /* ---------- 구글 시트 저장소 연결 (Apps Script 웹 앱) ----------
    웹 앱 주소는 코드에 넣지 않고, 링크(?api=주소) 또는 '구글 시트에 연결' 버튼으로 한 번 넣으면 이 브라우저에 기억됩니다.
@@ -208,6 +258,7 @@ tr.grp td{border-top:2px solid var(--ink)}
   var api="";try{api=norm(localStorage.getItem(KEY));}catch(e){}
   if(fromLink==="off")api="";else api=api||norm(fromLink)||norm(SHEET_API_BAKED);
   window.SHEET_API=api;
+  try{if(api&&/^https?:/.test(location.protocol)){var cu=new URL(location.href);if(cu.searchParams.get("api")!==api&&!new URLSearchParams(cu.hash.replace(/^#/,"")).get("api")){cu.searchParams.set("api",api);history.replaceState(null,"",cu.toString());}}}catch(e){}
   window.sheetApiConnect=function(v){var a=norm(v);if(!a)return false;try{localStorage.setItem(KEY,a);}catch(e){}return true;};
   if(!api||(window.claude&&window.claude.use))return;
 
@@ -776,7 +827,7 @@ start();
   if(wrap)wrap.parentNode.insertBefore(bar,wrap);
   // Claude 공유 저장소가 없는 일반 웹에서만 표시
   if(window.claude&&window.claude.sheet){bar.hidden=false;bar.className="no-print on";
-    bar.innerHTML='<span><b>구글 시트에 연결됨</b> · 이 링크를 쓰는 모든 사람이 같은 발주리스트를 씁니다. 등록·수정 내용은 구글 시트에 저장되고 5초 안에 서로의 화면에 나타납니다.</span>';return;}
+    bar.innerHTML='<span><b>구글 시트에 연결됨</b> · 이 링크를 쓰는 모든 사람이 같은 발주리스트를 씁니다.<span class="lg"> 등록·수정 내용은 구글 시트에 저장되고 5초 안에 서로의 화면에 나타납니다.</span></span>';return;}
   else if(!(window.claude&&window.claude.use))bar.hidden=false;
   document.getElementById("ghApi").onclick=function(){
     var v=window.prompt("관리자에게 받은 구글 시트 웹 앱 주소(https://script.google.com/macros/s/…/exec)를 붙여 넣으세요.");
