@@ -760,7 +760,7 @@ start();
 <!-- 깃허브(일반 웹) 버전 전용: 브라우저 저장 안내 + 데이터 백업/가져오기 -->
 <style>
 #ghBar{max-width:1400px;margin:10px auto 0;padding:10px 14px;border:1px solid #e3c36a;background:#fff8e1;color:#5a4300;border-radius:10px;font:14px/1.5 "Noto Sans KR",sans-serif;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-#ghBar b{font-weight:700}#ghBar .b{display:flex;gap:6px;flex-wrap:wrap}
+#ghBar[hidden]{display:none!important}#ghBar.on{border-color:#9ccf9f;background:#eef8ef;color:#1d5a24}#ghBar b{font-weight:700}#ghBar .b{display:flex;gap:6px;flex-wrap:wrap}
 #ghBar button{border:1px solid #c9a646;background:#fff;color:#5a4300;border-radius:8px;padding:5px 10px;font:inherit;cursor:pointer}
 #ghBar button:hover{background:#fdeeb8}
 @media print{#ghBar{display:none!important}}
@@ -775,7 +775,9 @@ start();
   var bar=document.getElementById("ghBar"),wrap=document.querySelector(".wrap");
   if(wrap)wrap.parentNode.insertBefore(bar,wrap);
   // Claude 공유 저장소가 없는 일반 웹에서만 표시
-  if(!(window.claude&&window.claude.use))bar.hidden=false;
+  if(window.claude&&window.claude.sheet){bar.hidden=false;bar.className="no-print on";
+    bar.innerHTML='<span><b>구글 시트에 연결됨</b> · 이 링크를 쓰는 모든 사람이 같은 발주리스트를 씁니다. 등록·수정 내용은 구글 시트에 저장되고 5초 안에 서로의 화면에 나타납니다.</span>';return;}
+  else if(!(window.claude&&window.claude.use))bar.hidden=false;
   document.getElementById("ghApi").onclick=function(){
     var v=window.prompt("관리자에게 받은 구글 시트 웹 앱 주소(https://script.google.com/macros/s/…/exec)를 붙여 넣으세요.");
     if(v===null)return;if(!window.sheetApiConnect(v)){alertBox("웹 앱 주소 형식이 아닙니다. https://script.google.com/macros/s/…/exec 주소를 넣어 주세요.");return;}
