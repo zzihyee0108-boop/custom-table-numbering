@@ -1,0 +1,718 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>주문형 발주 자동채번</title></head><body>
+<meta name="claude:search" content="주문형 상판변경 테이블 발주를 등록하면 발주 상품마다 채번코드를 순차로 자동 부여하는 사내 도구입니다. 발주리스트 표, 새 발주 등록 양식, 발주서 보기와 PDF, 관리자 탭으로 구성되며 여러 사람이 동시에 등록해도 번호가 겹치지 않게 처리합니다. 발주 관리, 제조번호 채번, 주문서 대장과 비슷한 도구입니다.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a purchasing desk tool used daily by ~10 people
+   IDEA the paper 발주 의뢰서 itself: ruled form, stamped serial codes
+   PICTURE the live order form, with each line's serial code stamped large as you type
+   COLOUR white ground, ink #101418, slate rules, warm yellow #ffd84a behind the issued code only, red for cancel
+   TYPE Manrope 800 for codes and numbers + Noto Sans KR for text
+   LAYOUT laptop: title row with status, tabs, form left 2/3 and code stamp column right 1/3; phone: stacked, codes under each line */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1215);--ink:light-dark(#101418,#e9edf1);--mute:light-dark(#5b6670,#9aa6b1);--rule:light-dark(#d5dbe0,#2b333a);--panel:light-dark(#f4f6f8,#171c21);--hi:#ffd84a;--hiink:#101418;--red:light-dark(#c62828,#ff7b7b);--blue:light-dark(#0b4f8a,#8cc4ff);--field:light-dark(#ffffff,#0f1317)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;margin:0}
+.wrap{max-width:1560px;margin:0 auto;padding-block:24px 48px;padding-left:max(2vw,16px,env(safe-area-inset-left,0px));padding-right:max(2vw,16px,env(safe-area-inset-right,0px))}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:12px}
+h1{font:800 clamp(28px,4vw,40px)/1.05 "Noto Sans KR",sans-serif;letter-spacing:-.02em;margin:0}
+.sub{color:var(--mute);margin:6px 0 0;font-size:14px}
+.conn{font-size:13px;padding:6px 10px;border:1px solid var(--rule);border-radius:6px;white-space:nowrap}
+.conn.ok{border-color:#2e7d32;color:light-dark(#1b5e20,#9be29f)}.conn.warn{border-color:var(--red);color:var(--red)}
+.tabs{display:flex;gap:4px;margin:16px 0 18px;flex-wrap:wrap}
+.tabs button{font:700 15px "Noto Sans KR",sans-serif;padding:10px 16px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer}
+.tabs .tablink{font:700 15px "Noto Sans KR",sans-serif;padding:10px 16px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;text-decoration:none;display:inline-flex;align-items:center}
+.tabs .tablink:hover{border-color:var(--ink)}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px 16px}
+label.f{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:13px;color:var(--mute)}
+input,select,textarea{font:16px "Noto Sans KR",sans-serif;padding:8px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--field);color:var(--ink);width:100%}
+.bad{border-color:var(--red)!important;background:light-dark(#fff3f3,#2a1414)!important}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-offset:0}
+.hint{font-weight:400;font-size:12px;color:var(--mute)}
+.fcol{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:13px;color:var(--mute)}
+.duerow{display:flex;gap:10px;align-items:center}.duerow input[type=date]{flex:1}
+.chk{display:flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap;cursor:pointer}.chk input{width:20px;height:20px}
+.up{text-transform:uppercase}.up::placeholder{text-transform:none}
+.pdfmode{--bg:#fff;--ink:#101418;--mute:#5b6670;--rule:#b8c0c7;--panel:#eef1f4;--blue:#0b4f8a;--red:#c62828;color-scheme:light;color:#101418;background:#fff;position:fixed;left:-10000px;top:0;width:900px}
+.pdfmode .paper{border:0;padding:0}
+dialog#edlg{width:min(1240px,96vw);max-width:none;height:94vh;max-height:none;padding:0;border:1px solid var(--rule);border-radius:10px;background:var(--bg);color:var(--ink)}
+dialog#edlg::backdrop{background:rgba(0,0,0,.45)}
+.edbar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--rule)}
+#edbody{padding:16px 18px 28px}
+.nolink{font:800 14px Manrope,sans-serif;color:var(--blue);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.lines{margin-top:18px;display:flex;flex-direction:column;gap:10px}
+.line{border:1px solid var(--rule);border-radius:8px;padding:12px;display:grid;grid-template-columns:34px minmax(0,1fr) minmax(220px,300px);gap:12px;align-items:start}
+.ln{font:800 22px Manrope,sans-serif;color:var(--mute);padding-top:20px;display:flex;flex-direction:column;gap:8px;align-items:center}
+.lf{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.lf .wide{grid-column:span 2}
+.stamp{border:2px dashed var(--rule);border-radius:8px;padding:10px 12px;min-height:84px;display:flex;flex-direction:column;justify-content:center}
+.stamp .k{font-size:12px;color:var(--mute)}
+.stamp .c{font:800 20px/1.2 Manrope,sans-serif;letter-spacing:.01em;overflow-wrap:anywhere}
+.stamp.est .c{color:var(--blue)}
+.stamp.bad{border-color:var(--red)}.stamp.bad .c{color:var(--red);font-size:15px}
+.stamp.done{border:2px solid var(--hiink);background:var(--hi);color:var(--hiink)}.stamp.done .k{color:#3d3a2a}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}
+.btn{font:700 15px "Noto Sans KR",sans-serif;padding:11px 18px;border-radius:6px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer;min-height:44px}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.red{color:var(--red);border-color:var(--red);background:transparent}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.sm{padding:6px 10px;font-size:13px;min-height:32px}
+.drop{margin-top:16px;border:2px dashed var(--rule);border-radius:8px;padding:12px}
+.drop:focus,.drop.over{border-color:var(--blue);outline:none;background:var(--panel)}
+.dh{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.thumbs{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.thumb{position:relative;width:150px;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:#fff}
+.thumb img{display:block;width:100%;height:110px;object-fit:contain}
+.thumb span{display:block;font-size:12px;padding:3px 6px;color:#333;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thumb button,.del{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;border:1px solid var(--rule);background:var(--bg);color:var(--red);font:700 16px sans-serif;cursor:pointer;line-height:1}
+.del{position:static;flex:none}
+.dwg{margin:0 0 14px;border:1px solid var(--rule)}
+.dwg .cap{background:var(--panel);font-weight:700;padding:6px 8px;font-size:14px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.dwg img{display:block;width:100%;height:auto;background:#fff}
+.msg{margin-top:12px;padding:12px 14px;border-radius:8px;white-space:pre-wrap}
+.msg.ok{background:light-dark(#fff6cc,#3a3311);border:1px solid #e6c23a}
+.msg.err{background:light-dark(#ffebee,#3a1717);border:1px solid var(--red);color:var(--red)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.filters input,.filters select{width:auto;flex:1 1 160px}
+.scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:8px}
+#v-list .scroll{overflow:visible}#v-list table{font-size:12.5px}#v-list th{z-index:3;box-shadow:0 1px 0 var(--rule);font-size:12px}#v-list th,#v-list td{padding:6px 3.5px}#tb td{white-space:nowrap}#tb td.ob{max-width:84px;overflow:hidden;text-overflow:ellipsis}#tb td.cu{max-width:128px;overflow:hidden;text-overflow:ellipsis}#tb td.vd{max-width:110px;overflow:hidden;text-overflow:ellipsis}#tb td.code{font-size:12.5px}#tb td.io{font-size:12px}#v-list table tr>*:last-child{padding-right:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{background:var(--panel);text-align:left;font-weight:700;padding:8px;border-bottom:1px solid var(--rule);white-space:nowrap;position:sticky;top:0}
+td{padding:7px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+td.code{font:800 14px Manrope,sans-serif;white-space:nowrap}
+td.nw{white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.cx td{color:var(--mute);text-decoration:line-through}
+tr.cx td.st{text-decoration:none;color:var(--red);font-weight:700}
+tr.pv td{background:#F6EA92}
+#tb td.st,#tb td.ml,#tb td.io,#v-list thead th:nth-last-child(-n+5):not(:last-child){text-align:center}#tb td.vd{white-space:nowrap;font-size:13px}#tb td.vd.bad{color:var(--red);font-weight:700;background:#fdecec}#tb td.io .rt,#tb td.io span.rt{color:var(--red);font-weight:700;font-size:12px}#tb td.io{white-space:nowrap;font-size:13px}#v-list table tr>*:last-child{padding-right:28px}.mindate{width:104px;padding:2px 3px;font-size:11.5px}#tb td.io.late{color:var(--red);font-weight:700}#tb td.io .rt{color:var(--red);font-size:12px}
+.iopanel{border:1px solid var(--rule);border-radius:8px;padding:12px 14px;margin:0 0 16px;background:var(--panel)}.iopanel .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.iopanel select{width:auto}.login{max-width:440px;margin:30px auto;padding:22px;border:1px solid var(--rule);border-radius:10px;background:var(--panel)}.login b{font-size:18px}.lgrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.lgrow input{flex:1 1 160px}.admbar{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-bottom:10px}.admbar .hint{margin-right:auto}
+.audit{border:1px solid var(--rule);border-radius:8px;padding:12px 14px;margin:0 0 12px;background:var(--panel)}.audit h3{margin:0 0 8px;font-size:16px}.audit li{margin:3px 0}.audit .ok{color:#1b7a3a;font-weight:700}.audit .ng{color:var(--red);font-weight:700}.audit ul{margin:4px 0 8px;padding-left:20px}
+.mailck{width:18px;height:18px;cursor:pointer;vertical-align:middle}
+.adm{display:grid;grid-template-columns:2fr 1fr 2fr auto;gap:8px;align-items:end;margin-bottom:12px}@media(max-width:760px){.adm{grid-template-columns:1fr}}#atb input{padding:5px 8px;font-size:14px}#atb td{vertical-align:middle}
+dialog#vdlg{width:min(1000px,96vw);max-width:none;height:94vh;max-height:none;padding:0;border:1px solid var(--rule);border-radius:10px;background:var(--bg);color:var(--ink)}dialog#vdlg::backdrop{background:rgba(0,0,0,.45)}#vbody{padding:16px 18px}.vfoot{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;padding:12px 18px;background:var(--panel);border-top:1px solid var(--rule)}.vfoot .hint{margin-right:auto}.pvno{font:800 14px Manrope,sans-serif;color:#5a5220}
+.tog{margin-left:6px;border:1px solid var(--rule,#c9ced6);background:#fff;border-radius:4px;font-size:11px;line-height:1;padding:3px 5px;cursor:pointer;vertical-align:1px}
+tr.grp td{border-top:2px solid var(--ink)}
+.count{color:var(--mute);font-size:13px;margin:8px 0}
+.paper{border:1px solid var(--rule);border-radius:8px;padding:clamp(14px,3vw,32px);background:var(--bg)}
+.paper h2{text-align:center;font:800 26px "Noto Sans KR",sans-serif;margin:0 0 16px;letter-spacing:-.01em}
+.pt{border-collapse:collapse;width:100%;font-size:14px;margin-bottom:14px}
+.pt th,.pt td{border:1px solid var(--rule);padding:7px;text-align:center;position:static}
+.pt th{background:var(--panel)}
+.pt td.code{color:var(--blue)}
+.cxnote{color:var(--red);font-weight:700;text-align:center;margin:8px 0}
+.empty{padding:28px;text-align:center;color:var(--mute);border:1px dashed var(--rule);border-radius:8px}
+.confirm{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+@media(max-width:760px){.line{grid-template-columns:minmax(0,1fr)}.ln{padding-top:0;flex-direction:row;justify-content:space-between}.lf .wide{grid-column:auto}}
+@media print{.top,.tabs,.no-print{display:none!important}.paper{border:0}}
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <div><h1>주문형 발주 자동채번</h1></div>
+    <span id="conn" class="conn">연결 확인 중…</span>
+  </div>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-list" aria-selected="false" data-v="list">발주리스트</button>
+    <button role="tab" id="t-new" aria-selected="true" data-v="new">새 발주 등록</button>
+    <button role="tab" id="t-form" aria-selected="false" data-v="form">발주서 보기</button>
+    <button role="tab" id="t-admin" aria-selected="false" data-v="admin" style="margin-left:auto">관리자</button>
+    <button role="tab" id="t-stock" aria-selected="false" data-v="stock">📦 재고확인</button>
+  </div>
+
+  <section id="v-new">
+    <div class="grid2">
+      <label class="f">발주일 *<input type="date" id="f-date"></label>
+      <label class="f">납품처 *<input id="f-cust" placeholder="써브웨이-춘천온의점(가맹)"></label>
+      <div class="fcol"><label for="f-due">납품요청일 (출고일) *</label><div class="duerow"><input type="date" id="f-due"><input type="checkbox" id="f-asap" hidden></div><span class="hint">이 날짜의 월로 채번</span></div>
+      <label class="f">발주자 *<input id="f-orderer"></label>
+      <div class="pair"><label class="f">담당자 *<input id="f-mgr"></label><label class="f">연락처 *<input id="f-tel" type="tel" placeholder="010-0000-0000"></label></div>
+    </div>
+    <datalist id="dl-model"></datalist><datalist id="dl-body"></datalist>
+    <div class="lines" id="lines"></div>
+    <div class="actions no-print"><button class="btn" id="addLine">줄 추가</button></div>
+    <div class="drop" id="drop" tabindex="0">
+      <div class="dh"><b>도면</b><span class="hint">이 칸을 클릭한 뒤 Ctrl+V로 붙여넣기, 파일을 끌어다 놓기, 또는</span><label class="btn sm">파일 선택<input type="file" id="file" accept="image/*,.pdf,application/pdf" multiple hidden></label></div>
+      <div class="thumbs" id="thumbs"></div>
+      <div class="hint" id="dropMsg">이미지(JPG·PNG)와 PDF를 올릴 수 있습니다. 용량을 줄여 저장하고 발주서에 이미지로 표시됩니다.</div>
+    </div>
+    <label class="f" style="margin-top:14px">참고사항<textarea id="f-note" rows="3"></textarea></label>
+    <div class="actions">
+      <button class="btn pri" id="submit">등록하고 채번받기</button>
+      <span class="hint">파란 번호는 예상값입니다. 등록하는 순간 확정되며, 여러 명이 동시에 눌러도 겹치지 않습니다.</span>
+    </div>
+    <div id="newMsg"></div>
+  </section>
+
+  <section id="v-list" hidden>
+    <div class="filters">
+      <input id="q" placeholder="검색: 발주번호, 납품처, 발주자, 모델명, 채번코드">
+      <select id="fmo"></select><select id="fmd"></select><select id="fio"><option value="">입·출고 전체</option><option value="noin">미입고</option><option value="inonly">입고 · 미출고</option><option value="noout">미출고 전체</option><option value="out">출고완료</option><option value="wrong">출고업체 다름(오출고 의심)</option></select>
+      <button class="btn sm" id="audit">채번 검증</button><button class="btn sm" id="csv">CSV 저장</button>
+    </div>
+    <div id="listMsg"></div><div id="auditOut"></div><div class="count" id="count">발주번호를 누르면 그 발주서를 수정할 수 있습니다.</div>
+    <div class="scroll"><table><thead><tr><th>발주번호</th><th>발주일</th><th>납품처</th><th>발주자</th><th>모델명</th><th>수량</th><th>채번코드</th><th>납품요청일</th><th>사용몸체</th><th>기존/수정</th><th>메일</th><th>입고일</th><th>출고일</th><th>출고업체</th></tr></thead><tbody id="tb"></tbody></table></div>
+  </section>
+
+  <section id="v-stock" hidden>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px"><b>재고 시트</b><span class="hint" style="margin:0">로그인한 구글 계정에 시트 보기 권한이 있으면 아래에 바로 보여요. 비어 있거나 로그인 화면이 나오면 오른쪽 버튼으로 새 창에서 여세요.</span><a class="btn" style="margin-left:auto;text-decoration:none" href="https://docs.google.com/spreadsheets/d/1f93neAzoGTzm2AUD049Xi9BPVusMhlctUo4Vk3udDdg/edit?usp=sharing" target="_blank" rel="noopener">새 창으로 열기 ↗</a></div>
+    <iframe id="stockFrame" title="재고 시트" style="width:100%;height:calc(100vh - 200px);min-height:520px;border:1px solid var(--rule);border-radius:6px;background:#fff"></iframe>
+  </section>
+  <section id="v-admin" hidden>
+    <div id="admLogin" class="login" hidden><b id="lgTitle">관리자 로그인</b><p class="hint" id="lgHint">담당자 비밀번호를 입력하세요.</p>
+      <div class="lgrow"><input type="password" id="lgPw" autocomplete="current-password" placeholder="비밀번호"><input type="password" id="lgPw2" autocomplete="new-password" placeholder="비밀번호 확인" hidden><button class="btn pri" id="lgBtn">로그인</button></div><div id="lgMsg"></div></div>
+    <div id="admBody">
+    <div class="admbar"><span class="hint">관리자</span><button class="btn sm" id="pwChange" hidden>비밀번호 변경</button><button class="btn sm" id="logout" hidden>로그아웃</button></div>
+    <p class="hint" style="margin:0 0 10px">새 발주 등록의 모델명·사용몸체 자동연결과 채번코드 앞 4자리(시리얼번호)는 이 목록을 기준으로 합니다. 새 모델이 생기면 여기서 추가하세요. 기준 파일: 모델명,몸체,시리얼번호.xlsx</p>
+    <div class="adm"><label class="f">품번(모델명)<input id="a-model" class="up" autocomplete="off"></label><label class="f">시리얼번호<input id="a-serial" class="up" autocomplete="off" maxlength="6"></label><label class="f">사용몸체<input id="a-body" class="up" autocomplete="off"></label><button class="btn pri" id="a-add">추가</button></div>
+    <div id="admMsg"></div>
+    <div class="iopanel"><b>입고·출고 파일 업데이트</b>
+      <div class="hint">ERP에서 받은 입출고 파일(.xls/.xlsx)을 그대로 올리세요. 작업구분이 '예외입고'인 줄의 작업일자는 입고일, '정상출고'인 줄은 출고일로 시리얼번호 기준으로 넣습니다. 반품(입고반품·출고반품)이 마지막이면 날짜를 비우고 '반품'으로 표시합니다. 이미 넣은 날짜는 계속 남으니 이번 달 파일만 올리면 됩니다.</div>
+      <div class="row"><label class="btn sm">엑셀 파일 선택<input type="file" id="upFile" accept=".xlsx,.xls,.xlsm,.csv" hidden></label><span class="hint" id="ioLast"></span></div>
+      <div id="upMsg"></div></div>
+    <div class="iopanel"><b>사용금지 번호 (옛 발주에서 쓴 채번코드)</b>
+      <div class="hint">2026-12-14 12월 발주만 남기고 지운 옛 발주의 채번코드입니다. 새 발주는 이 번호를 건너뛰고, 같은 접두에서 가장 큰 번호 다음 번호를 받습니다.</div>
+      <div class="row"><input id="r-code" class="up" autocomplete="off" placeholder="예: FS20A94LC00001 또는 FS20A94LC00001~2" style="flex:1 1 260px"><input id="r-memo" autocomplete="off" placeholder="메모(발주번호 등)" style="flex:1 1 160px"><button class="btn sm pri" id="r-add">추가</button><button class="btn sm" id="r-tog">목록 보기</button><span class="hint" id="r-count"></span></div>
+      <div id="r-msg"></div><div id="r-list" hidden></div></div>
+    <div class="filters"><input id="aq" placeholder="검색: 품번, 시리얼번호, 사용몸체"></div>
+    <div class="count" id="acount"></div>
+    <div class="scroll"><table><thead><tr><th>품번(모델명)</th><th>시리얼번호</th><th>사용몸체</th><th></th></tr></thead><tbody id="atb"></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="v-form" hidden>
+    <div class="filters no-print">
+      <select id="pick" style="flex:2 1 240px"></select>
+      <button class="btn sm" id="dl">발주서 PDF 저장</button>
+      <button class="btn sm" id="pr">인쇄</button>
+    </div>
+    <div id="paper"></div>
+  </section>
+</div>
+
+<dialog id="vdlg"><div class="edbar"><b id="vtitle">발주서</b><button class="btn sm" id="vclose">닫기</button></div><div id="vbody"></div><div class="vfoot" id="vfoot"></div></dialog>
+<dialog id="edlg"><div class="edbar"><b id="edtitle">발주 수정</b><span class="hint">저장하면 기존 발주서는 '수정전'으로 남고, 수정본이 새로 등록됩니다.</span><button class="btn sm" id="edclose">닫기</button></div><div id="edbody"></div></dialog>
+<script>
+{
+const MODELS_DEFAULT = [{"id":"m001","model":"LUCD-934RG","serial":"F760","body":"완제품"},{"id":"m002","model":"LUCD-1864RG(R)","serial":"F722","body":"완제품"},{"id":"m003","model":"LUCD-1864RG","serial":"F720","body":"완제품"},{"id":"m004","model":"LUCD-1564RG(R)","serial":"F712","body":"완제품"},{"id":"m005","model":"LUCD-1564RG","serial":"F710","body":"완제품"},{"id":"m006","model":"LUCD-1234RG(R)","serial":"F702","body":"완제품"},{"id":"m007","model":"LUCD-1234RG","serial":"F700","body":"완제품"},{"id":"m008","model":"LTD-914R","serial":"F300","body":"완제품"},{"id":"m009","model":"LTD-1224R","serial":"F310","body":"완제품"},{"id":"m010","model":"LTB-914R(R)","serial":"F202","body":"완제품"},{"id":"m011","model":"LTB-914R(B1)","serial":"F204","body":"완제품"},{"id":"m012","model":"LTB-914R","serial":"F200","body":"완제품"},{"id":"m013","model":"LTB-1834R(R)","serial":"F232","body":"완제품"},{"id":"m014","model":"LTB-1834R(B1)","serial":"F234","body":"완제품"},{"id":"m015","model":"LTB-1834R","serial":"F230","body":"완제품"},{"id":"m016","model":"LTB-1525R(LY)","serial":"TB03","body":"완제품"},{"id":"m017","model":"LTB-1524R(R)_B1","serial":"F272","body":"완제품"},{"id":"m018","model":"LTB-1524R(R)","serial":"F222","body":"완제품"},{"id":"m019","model":"LTB-1524R(B1)","serial":"F224","body":"완제품"},{"id":"m020","model":"LTB-1524R","serial":"F220","body":"완제품"},{"id":"m021","model":"LTB-1224R(R)_B1","serial":"F262","body":"완제품"},{"id":"m022","model":"LTB-1224R(R)","serial":"F212","body":"완제품"},{"id":"m023","model":"LTB-1224R(B1)","serial":"F214","body":"완제품"},{"id":"m024","model":"LTB-1224R(50HZ)","serial":"F213","body":"완제품"},{"id":"m025","model":"LTB-1224R","serial":"F210","body":"완제품"},{"id":"m026","model":"LTB-1214R","serial":"F211","body":"완제품"},{"id":"m027","model":"LT-914R-D","serial":"F107","body":"완제품"},{"id":"m028","model":"LT-914R(R)","serial":"F102","body":"완제품"},{"id":"m029","model":"LT-914R","serial":"F100","body":"완제품"},{"id":"m030","model":"LT-914FL(NB)","serial":"59N0","body":"완제품"},{"id":"m031","model":"LT-914FL(NB)","serial":"F404","body":"완제품"},{"id":"m032","model":"LT-914F(R)","serial":"F402","body":"완제품"},{"id":"m033","model":"LT-914F","serial":"F400","body":"완제품"},{"id":"m034","model":"LT-1834R-SSD","serial":"F137","body":"완제품"},{"id":"m035","model":"LT-1834R-SDS","serial":"F136","body":"완제품"},{"id":"m036","model":"LT-1834R-SDD","serial":"F141","body":"완제품"},{"id":"m037","model":"LT-1834RF(R)","serial":"F532","body":"완제품"},{"id":"m038","model":"LT-1834RF(50HZ)","serial":"F533","body":"완제품"},{"id":"m039","model":"LT-1834RF","serial":"F530","body":"완제품"},{"id":"m040","model":"LT-1834R-DSS","serial":"F135","body":"완제품"},{"id":"m041","model":"LT-1834R-DSD","serial":"F139","body":"완제품"},{"id":"m042","model":"LT-1834R-DDS","serial":"F138","body":"완제품"},{"id":"m043","model":"LT-1834R-DDD","serial":"F142","body":"완제품"},{"id":"m044","model":"LT-1834R-BP","serial":"F13B","body":"완제품"},{"id":"m045","model":"LT-1834R(R)","serial":"F132","body":"완제품"},{"id":"m046","model":"LT-1834R(ED)","serial":"E130","body":"완제품"},{"id":"m047","model":"LT-1834R","serial":"F130","body":"완제품"},{"id":"m048","model":"LT-1834F-BP","serial":"F43B","body":"완제품"},{"id":"m049","model":"LT-1834F","serial":"F430","body":"완제품"},{"id":"m050","model":"LT-1524R-SG","serial":"F12H","body":"완제품"},{"id":"m051","model":"LT-1524R-SD","serial":"F126","body":"완제품"},{"id":"m052","model":"LT-1524R-PT","serial":"F12D","body":"완제품"},{"id":"m053","model":"LT-1524R-PT","serial":"59N0","body":"완제품"},{"id":"m054","model":"LT-1524R-G","serial":"F12F","body":"완제품"},{"id":"m055","model":"LT-1524RF(R)","serial":"F522","body":"완제품"},{"id":"m056","model":"LT-1524RF","serial":"F520","body":"완제품"},{"id":"m057","model":"LT-1524R-DS","serial":"F125","body":"완제품"},{"id":"m058","model":"LT-1524R-DD","serial":"F127","body":"완제품"},{"id":"m059","model":"LT-1524R-CD4","serial":"F129","body":"완제품"},{"id":"m060","model":"LT-1524R-BP","serial":"F12B","body":"완제품"},{"id":"m061","model":"LT-1524R(TS)","serial":"F128","body":"완제품"},{"id":"m062","model":"LT-1524R(R)","serial":"F122","body":"완제품"},{"id":"m063","model":"LT-1524R(ED)","serial":"E120","body":"완제품"},{"id":"m064","model":"LT-1524R(50HZ)","serial":"F123","body":"완제품"},{"id":"m065","model":"LT-1524R","serial":"F120","body":"완제품"},{"id":"m066","model":"LT-1524F-BP","serial":"F42B","body":"완제품"},{"id":"m067","model":"LT-1524F(ED)","serial":"E420","body":"완제품"},{"id":"m068","model":"LT-1524F(50HZ)","serial":"F423","body":"완제품"},{"id":"m069","model":"LT-1224R-SD","serial":"F116","body":"완제품"},{"id":"m070","model":"LT-1224RF(R)","serial":"F512","body":"완제품"},{"id":"m071","model":"LT-1224RF","serial":"F510","body":"완제품"},{"id":"m072","model":"LT-1224R-DS","serial":"F115","body":"완제품"},{"id":"m073","model":"LT-1224R-DD","serial":"F117","body":"완제품"},{"id":"m074","model":"LT-1224R-CD4","serial":"F119","body":"완제품"},{"id":"m075","model":"LT-1224R(R)-DS","serial":"59N0","body":"완제품"},{"id":"m076","model":"LT-1224R(R)-DS","serial":"F175","body":"완제품"},{"id":"m077","model":"LT-1224R(R)","serial":"F112","body":"완제품"},{"id":"m078","model":"LT-1224R","serial":"F110","body":"완제품"},{"id":"m079","model":"LT-1224F(ED)","serial":"E410","body":"완제품"},{"id":"m080","model":"LT-1224F(50HZ)","serial":"F413","body":"완제품"},{"id":"m081","model":"LT-1224F","serial":"F410","body":"완제품"},{"id":"m082","model":"LPT-914R","serial":"F600","body":"완제품"},{"id":"m083","model":"LPT-1834R_CX","serial":"F635","body":"완제품"},{"id":"m084","model":"LPT-1834R(R)_CX","serial":"63P0","body":"완제품"},{"id":"m085","model":"LPT-1834R(R)","serial":"F632","body":"완제품"},{"id":"m086","model":"LPT-1834R","serial":"F630","body":"완제품"},{"id":"m087","model":"LPT-1524R_CX","serial":"F625","body":"완제품"},{"id":"m088","model":"LPT-1524R(R)","serial":"F623","body":"완제품"},{"id":"m089","model":"LPT-1524R","serial":"F620","body":"완제품"},{"id":"m090","model":"LPT-1224R_CX","serial":"F615","body":"완제품"},{"id":"m091","model":"LPT-1224R(R)","serial":"F612","body":"완제품"},{"id":"m092","model":"LPT-1224R","serial":"F610","body":"완제품"},{"id":"m093","model":"LCT-114FS","serial":"F661","body":"완제품"},{"id":"m094","model":"LCBS-914R(R)","serial":"FA02","body":"완제품"},{"id":"m095","model":"LCBS-914R","serial":"FA00","body":"완제품"},{"id":"m096","model":"LCBS-914F(R)","serial":"FA42","body":"완제품"},{"id":"m097","model":"LCBS-1834R","serial":"FA30","body":"완제품"},{"id":"m098","model":"LCBS-1524R","serial":"FA20","body":"완제품"},{"id":"m099","model":"LCBS-1224R(R)","serial":"FA12","body":"완제품"},{"id":"m100","model":"LCBS-1224R","serial":"FA10","body":"완제품"},{"id":"m101","model":"LCBD-924RG(R)","serial":"F782","body":"완제품"},{"id":"m102","model":"LCBD-924RG","serial":"F770","body":"완제품"},{"id":"m103","model":"LCBD-1844RG(R)","serial":"F812","body":"완제품"},{"id":"m104","model":"LCBD-1844RG(NB)","serial":"5840","body":"완제품"},{"id":"m105","model":"LCBD-1844RG","serial":"57o0","body":"완제품"},{"id":"m106","model":"LCBD-1844RG","serial":"F750","body":"완제품"},{"id":"m107","model":"LCBD-1544RG(R)","serial":"F802","body":"완제품"},{"id":"m108","model":"LCBD-1544RG(NB)","serial":"5840","body":"완제품"},{"id":"m109","model":"LCBD-1544RG","serial":"F740","body":"완제품"},{"id":"m110","model":"LCBD-1544RG","serial":"57o0","body":"완제품"},{"id":"m111","model":"LCBD-1224RG(R)","serial":"F792","body":"완제품"},{"id":"m112","model":"LCBD-1224RG(NB)","serial":"5840","body":"완제품"},{"id":"m113","model":"LCBD-1224RG","serial":"F730","body":"완제품"},{"id":"m114","model":"LBF-120","serial":"F180","body":"완제품"},{"id":"m115","model":"LBF-080","serial":"F170","body":"완제품"},{"id":"m116","model":"LBF-050","serial":"F160","body":"완제품"},{"id":"m117","model":"DYCT-174R","serial":"F640","body":"완제품"},{"id":"m118","model":"LMUCD-930RS","serial":"FT00","body":"LUCD-934RG"},{"id":"m119","model":"LMUCD-1560RS","serial":"FT20","body":"LUCD-1564RG"},{"id":"m120","model":"LMUCD-1230RRS","serial":"FT11","body":"LUCD-1234RG(R)"},{"id":"m121","model":"LMUCD-1230RS","serial":"FT10","body":"LUCD-1234RG"},{"id":"m122","model":"LMTD-910RS","serial":"FQ00","body":"LTD-914R"},{"id":"m123","model":"LTD-1524RS","serial":"F942","body":"LTD-1524RS"},{"id":"m124","model":"LMTD-1220RS","serial":"FQ10","body":"LTD-1224R"},{"id":"m125","model":"LTB-914RS(R)","serial":"F920","body":"LTB-914RS(R)"},{"id":"m126","model":"LTB-914RS","serial":"F910","body":"LTB-914RS"},{"id":"m127","model":"LMTB-910RRS","serial":"FP01","body":"LTB-914RRS"},{"id":"m128","model":"LMTB-910RS","serial":"FP00","body":"LTB-914R"},{"id":"m129","model":"LMTB-2120RS","serial":"FP40","body":"LTB-2100RS"},{"id":"m130","model":"LMTB-1830RS2","serial":"FP33","body":"LTB-1834RS D-800"},{"id":"m131","model":"LMTB-1830RS2","serial":"FP33","body":"LTB-1834RS D-600"},{"id":"m132","model":"LTB-1834RS","serial":"F913","body":"LTB-1834RS"},{"id":"m133","model":"LMTB-1830RS-SG","serial":"FP3B","body":"LTB-1834RS"},{"id":"m134","model":"LMTB-1830RS","serial":"FP30","body":"LTB-1834RS"},{"id":"m135","model":"LMTB-1830RRS","serial":"FP31","body":"LTB-1834RRS"},{"id":"m136","model":"LTB-1524RS(R)","serial":"F922","body":"LTB-1524RRS"},{"id":"m137","model":"LMTB-1520RS2","serial":"FP23","body":"LTB-1524RS D-800"},{"id":"m138","model":"LMTB-1520RS2","serial":"FP23","body":"LTB-1524RS D-600"},{"id":"m139","model":"LTB-1524RS","serial":"F912","body":"LTB-1524RS"},{"id":"m140","model":"LMTB-1520RS","serial":"FP20","body":"LTB-1524RS"},{"id":"m141","model":"LMTB-1520RRS2","serial":"FP27","body":"LTB-1524RRS D-800"},{"id":"m142","model":"LMTB-1520RRS2","serial":"FP27","body":"LTB-1524RRS D-600"},{"id":"m143","model":"LMTB-1520RRS","serial":"FP21","body":"LTB-1524RRS"},{"id":"m144","model":"LTB-1224RS(R)","serial":"F921","body":"LTB-1224RRS"},{"id":"m145","model":"LMTB-1220RS2","serial":"FP13","body":"LTB-1224RS D-800"},{"id":"m146","model":"LMTB-1220RS2","serial":"FP13","body":"LTB-1224RS D-600"},{"id":"m147","model":"LTB-1224RS","serial":"F911","body":"LTB-1224RS"},{"id":"m148","model":"LMTB-1220RS","serial":"FP10","body":"LTB-1224RS"},{"id":"m149","model":"LMTB-1220RRS2","serial":"FP17","body":"LTB-1224RRS D-800"},{"id":"m150","model":"LMTB-1220RRS2","serial":"FP17","body":"LTB-1224RRS D-600"},{"id":"m151","model":"LMTB-1220RRS","serial":"FP11","body":"LTB-1224RRS"},{"id":"m152","model":"LMT-910RS2","serial":"FS03","body":"LT-914RS D-800"},{"id":"m153","model":"LMT-910RS2","serial":"FS03","body":"LT-914RS D-600"},{"id":"m154","model":"LMT-910RS3","serial":"FS04","body":"LT-914RS"},{"id":"m155","model":"LMT-910RS","serial":"FS00","body":"LT-914RS"},{"id":"m156","model":"LMT-910RRS2","serial":"FS07","body":"LT-914RRS D-800"},{"id":"m157","model":"LMT-910RRS2","serial":"FS07","body":"LT-914RRS D-600"},{"id":"m158","model":"LMT-910RRS3","serial":"FS05","body":"LT-914RRS"},{"id":"m159","model":"LMT-910RRS","serial":"FS01","body":"LT-914RRS"},{"id":"m160","model":"LMT-910FS","serial":"FR00","body":"LT-914FS"},{"id":"m161","model":"LMT-910FRS","serial":"FR01","body":"LT-914FRS"},{"id":"m162","model":"LMT-1830RS2","serial":"FS33","body":"LT-1834RS D-800"},{"id":"m163","model":"LMT-1830RS2","serial":"FS33","body":"LT-1834RS D-600"},{"id":"m164","model":"LT-1834RS","serial":"F903","body":"LT-1834RS"},{"id":"m165","model":"LMT-1830RS3","serial":"FS34","body":"LT-1834RS"},{"id":"m166","model":"LMT-1830RS","serial":"FS30","body":"LT-1834RS"},{"id":"m167","model":"LMT-1830RRS3","serial":"FS35","body":"LT-1834RRS"},{"id":"m168","model":"LMT-1830RRS","serial":"FS31","body":"LT-1834RRS"},{"id":"m169","model":"LMT-1830RFS","serial":"FW30","body":"LT-1834RFS"},{"id":"m170","model":"LMT-1830FS2","serial":"FR33","body":"LT-1834FS D-800"},{"id":"m171","model":"LMT-1830FS2","serial":"FR33","body":"LT-1834FS D-600"},{"id":"m172","model":"LMT-1520RS-SD","serial":"FX80","body":"LT-1524R-SD"},{"id":"m173","model":"LMT-1520RS2","serial":"FS23","body":"LT-1524RS D-800"},{"id":"m174","model":"LMT-1520RS2","serial":"FS23","body":"LT-1524RS D-600"},{"id":"m175","model":"LT-1524RS","serial":"F902","body":"LT-1524RS"},{"id":"m176","model":"LMT-1520RS-G","serial":"FS22","body":"LT-1524RS"},{"id":"m177","model":"LMT-1520RS3","serial":"FS24","body":"LT-1524RS"},{"id":"m178","model":"LMT-1520RS","serial":"FS20","body":"LT-1524RS"},{"id":"m179","model":"LMT-1520RRS3","serial":"FS25","body":"LT-1524RRS"},{"id":"m180","model":"LMT-1520RRS","serial":"FS21","body":"LT-1524RRS"},{"id":"m181","model":"LMT-1520RFS","serial":"FW20","body":"LT-1524RFS"},{"id":"m182","model":"LMT-1520RFRS","serial":"FW21","body":"LT-1524RFRS"},{"id":"m183","model":"LMT-1520RS-DS","serial":"FX20","body":"LT-1524R-DS"},{"id":"m184","model":"LMT-1520RS-DD","serial":"FY40","body":"LT-1524R-DD"},{"id":"m185","model":"LMT-1520FS2","serial":"FR23","body":"LT-1524FS D-800"},{"id":"m186","model":"LMT-1520FS2","serial":"FR23","body":"LT-1524FS D-600"},{"id":"m187","model":"LMT-1520FS","serial":"FR20","body":"LT-1524FS"},{"id":"m188","model":"LMT-1220RS-SD","serial":"FX70","body":"LT-1224R-SD"},{"id":"m189","model":"LMT-1220RS2","serial":"FS13","body":"LT-1224RS D-800"},{"id":"m190","model":"LMT-1220RS2","serial":"FS13","body":"LT-1224RS D-600"},{"id":"m191","model":"LT-1224RS","serial":"F901","body":"LT-1224RS"},{"id":"m192","model":"LMT-1220RS-SG","serial":"FS1B","body":"LT-1224RS"},{"id":"m193","model":"LMT-1220RS-G","serial":"FS12","body":"LT-1224RS"},{"id":"m194","model":"LMT-1220RS3","serial":"FS14","body":"LT-1224RS"},{"id":"m195","model":"LMT-1220RS","serial":"FS10","body":"LT-1224RS"},{"id":"m196","model":"LMT-1220RRS3","serial":"FS15","body":"LT-1224RRS"},{"id":"m197","model":"LMT-1220RRS","serial":"FS11","body":"LT-1224RRS"},{"id":"m198","model":"LMT-1220RRS-DS","serial":"FX11","body":"LT-1224R(R)-DS"},{"id":"m199","model":"LMT-1220FS2","serial":"FR13","body":"LT-1224FS D-800"},{"id":"m200","model":"LMT-1220FS2","serial":"FR13","body":"LT-1224FS D-600"},{"id":"m201","model":"LMT-1220FS","serial":"FR10","body":"LT-1224FS"},{"id":"m202","model":"LMTP-1830RS","serial":"FV30","body":"LPT-1834R"},{"id":"m203","model":"LMTP-1520RS","serial":"FV20","body":"LPT-1524R"},{"id":"m204","model":"LMTP-1220RS","serial":"FV10","body":"LPT-1224R"},{"id":"m205","model":"LMCBD-920RS","serial":"FU00","body":"LCBD-924RG"},{"id":"m206","model":"LMCBD-1840RS","serial":"FU30","body":"LCBD-1844RG"},{"id":"m207","model":"LMCBD-1540RS","serial":"FU20","body":"LCBD-1544RG"},{"id":"m208","model":"LMCBD-1220RRS","serial":"FU11","body":"LCBD-1224RG(R)"},{"id":"m209","model":"LMCBD-1220RS","serial":"FU10","body":"LCBD-1224RG"},{"id":"m210","model":"LMT-1830RS-PT","serial":"FS3D","body":""},{"id":"m211","model":"LMT-1520RS-PT","serial":"FS2D","body":""}];
+const IO_DEFAULT = {"io":{},"meta":{}};
+let MODELS = MODELS_DEFAULT.slice();
+const SEED = [{"id": "2026-12-001-1", "no": "12-001", "year": 2026, "line": 1, "date": "2026-11-26", "cust": "써브웨이김포걸포북변역점(직영)", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-09", "ship": "2026-12", "model": "LMT-1520RS3", "qty": 1, "body": "LT-1524RS", "special": "X", "cool": "간냉", "bodySize": "1500*700*910", "topChange": "", "bodyNote": "좌기계", "topSize": "1500*750", "topNote": "써브웨이유니트/걸레받이포함/경첩적용/상판 뒤로 50MM연장", "note": "제품높이 910MM, 12/9까지 입고", "code": "FS24A94LC00008", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-002-1", "no": "12-002", "year": 2026, "line": 1, "date": "2026-11-30", "cust": "써브웨이서초역점(가맹)", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-09", "ship": "2026-12", "model": "LMT-1830RS3", "qty": 1, "body": "LT-1834RS", "special": "X", "cool": "간냉", "bodySize": "1800*700*910", "topChange": "", "bodyNote": "좌기계", "topSize": "1800*750", "topNote": "써브웨이유니트/걸레받이포함/경첩적용/상판 뒤로 50MM연장", "note": "제품높이 910MM, 12/9까지 입고", "code": "FS34A94LC00002", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-003-1", "no": "12-003", "year": 2026, "line": 1, "date": "2026-11-30", "cust": "청주가경아이파크점(직영)", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-14", "ship": "2026-12", "model": "LMT-1520RS3", "qty": 1, "body": "LT-1524RS", "special": "X", "cool": "간냉", "bodySize": "1500*700*910", "topChange": "", "bodyNote": "좌기계", "topSize": "1500*750", "topNote": "써브웨이유니트/걸레받이포함/경첩적용/상판 뒤로 50MM연장", "note": "제품높이 910MM, 12/14까지 입고", "code": "FS24A94LC00009", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-004-1", "no": "12-004", "year": 2026, "line": 1, "date": "2026-11-30", "cust": "역삼센터필드사거리점(직영)", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-15", "ship": "2026-12", "model": "LMT-1220RRS3", "qty": 2, "body": "LT-1224RRS", "special": "X", "cool": "간냉", "bodySize": "1200*700*910", "topChange": "", "bodyNote": "우기계", "topSize": "1200*750", "topNote": "써브웨이유니트/걸레받이포함/경첩적용/상판 뒤로 50MM연장", "note": "총 2대, 제품높이 910MM, 12/15까지 입고", "code": "FS15A94LC00003~4", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-005-1", "no": "12-005", "year": 2026, "line": 1, "date": "2026-11-27", "cust": "차지 선릉점", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-15", "ship": "2026-12", "model": "LMT-1830RS", "qty": 1, "body": "LT-1834RS", "special": "X", "cool": "간냉", "bodySize": "1800*700*850", "topChange": "", "bodyNote": "좌기계", "topSize": "1800*800", "topNote": "상판 100mm 뒤로 연장 및 뒷빽(100*20)", "note": "12/15까지 입고", "code": "FS30A94LC00003", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-005-2", "no": "12-005", "year": 2026, "line": 2, "date": "2026-11-27", "cust": "차지 선릉점", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-15", "ship": "2026-12", "model": "LMT-1520RRS", "qty": 1, "body": "LT-1524RRS", "special": "X", "cool": "간냉", "bodySize": "1500*700*850", "topChange": "", "bodyNote": "우기계", "topSize": "1500*800", "topNote": "상판 100mm 뒤로 연장 및 뒷빽(100*20)", "note": "", "code": "FS21A94LC00001", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-006-1", "no": "12-006", "year": 2026, "line": 1, "date": "2026-12-01", "cust": "목동파리공원점(가맹)", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-14", "ship": "2026-12", "model": "LMT-1520RS3", "qty": 1, "body": "LT-1524RS", "special": "X", "cool": "간냉", "bodySize": "1500*700*910", "topChange": "", "bodyNote": "좌기계", "topSize": "1500*750", "topNote": "써브웨이유니트/걸레받이포함/경첩적용/상판 뒤로 50MM연장", "note": "제품높이 910MM, 12/14까지 입고", "code": "FS24A94LC00010", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-007-1", "no": "12-007", "year": 2026, "line": 1, "date": "2026-12-01", "cust": "키친탑-안성", "orderer": "김예지사원,조준영과장", "mgr": "", "tel": "", "due": "2026-12-07", "ship": "2026-12", "model": "LMTB-1830RRS", "qty": 1, "body": "LTB-1834RRS", "special": "X", "cool": "간냉", "bodySize": "1800*700*850", "topChange": "O", "bodyNote": "우기계", "topSize": "1800*700", "topNote": "상판부착(LTB-1834R(R) 동일)", "note": "", "code": "FP31A94LC00001", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-007-2", "no": "12-007", "year": 2026, "line": 2, "date": "2026-12-01", "cust": "키친탑-안성", "orderer": "김예지사원,조준영과장", "mgr": "", "tel": "", "due": "2026-12-07", "ship": "2026-12", "model": "LMTB-1830RS", "qty": 1, "body": "LTB-1834RS", "special": "X", "cool": "간냉", "bodySize": "1800*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1800*750", "topNote": "이동식쫄대 / 상판만 뒤로 50(LTB-1834R 동일)", "note": "", "code": "FP30A94LC00002", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-007-3", "no": "12-007", "year": 2026, "line": 3, "date": "2026-12-01", "cust": "키친탑-안성", "orderer": "김예지사원,조준영과장", "mgr": "", "tel": "", "due": "2026-12-07", "ship": "2026-12", "model": "LMT-1830RS", "qty": 1, "body": "LT-1834RS", "special": "X", "cool": "간냉", "bodySize": "1800*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1800*750", "topNote": "상판만 뒤로 50", "note": "", "code": "FS30A94LC00004", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-008-1", "no": "12-008", "year": 2026, "line": 1, "date": "2026-12-01", "cust": "한국종합주방할인마트", "orderer": "황승민과장", "mgr": "", "tel": "", "due": "2026-12-08", "ship": "2026-12", "model": "LMTB-1520RS2", "qty": 1, "body": "LTB-1524RS-D600", "special": "O", "cool": "간냉", "bodySize": "1500 X 600", "topChange": "O", "bodyNote": "좌기계", "topSize": "1500 X 600", "topNote": "1/3밧드*6개(좌몰림) / 이동식쫄대 / 도면참고", "note": "", "code": "FP23A94LC00001", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-009-1", "no": "12-009", "year": 2026, "line": 1, "date": "2026-12-01", "cust": "올리젠", "orderer": "조준영 과장", "mgr": "", "tel": "", "due": "2026-12-09", "ship": "2026-12", "model": "LMTB-1220RS", "qty": 1, "body": "LTB-1224RS", "special": "X", "cool": "간냉", "bodySize": "1200*700", "topChange": "O", "bodyNote": "좌기계", "topSize": "1200*750", "topNote": "뒷줄밧드 1/3*6EA 이동식 쫄대, 뒤로 50mm 연장", "note": "", "code": "FP10A94LC00005", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-010-1", "no": "12-010", "year": 2026, "line": 1, "date": "2026-12-03", "cust": "롯데지알에스(플레이팅-김해공항국내선3F점)", "orderer": "송재우 사원", "mgr": "", "tel": "", "due": "2026-12-09", "ship": "2026-12", "model": "LMTB-1220RRS", "qty": 2, "body": "LTB-1224RRS", "special": "X", "cool": "간냉", "bodySize": "1200 X 700", "topChange": "O", "bodyNote": "우기계", "topSize": "1200 x 750", "topNote": "1/3밧드*6EA(세로) / 뒷줄밧드 / 이동식쫄대 / 상판만 뒤로 +50MM", "note": "", "code": "FP11A94LC00001~2", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-011-1", "no": "12-011", "year": 2026, "line": 1, "date": "2026-12-01", "cust": "롯데지알에스_타코나인", "orderer": "송재우사원", "mgr": "", "tel": "", "due": "2026-12-11", "ship": "2026-12", "model": "LMTB-1220RS", "qty": 2, "body": "LTB-1224RS", "special": "X", "cool": "간냉", "bodySize": "1200*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1200*750", "topNote": "뒤로 +50mm 연장 (이미지참조)", "note": "C09·C10 높이 900", "code": "FP10A94LC00006~7", "status": "정상", "memo": "12월 발주서(PDF) 원본행 C01", "src": "pdf"}, {"id": "2026-12-011-2", "no": "12-011", "year": 2026, "line": 2, "date": "2026-12-01", "cust": "롯데지알에스_타코나인", "orderer": "송재우사원", "mgr": "", "tel": "", "due": "2026-12-11", "ship": "2026-12", "model": "LMTB-1520RS", "qty": 1, "body": "LTB-1524RS", "special": "X", "cool": "간냉", "bodySize": "1500*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1500*750", "topNote": "뒤로 +50mm 연장 (이미지참조)", "note": "", "code": "FP20A94LC00003", "status": "정상", "memo": "12월 발주서(PDF) 원본행 C02", "src": "pdf"}, {"id": "2026-12-011-3", "no": "12-011", "year": 2026, "line": 3, "date": "2026-12-01", "cust": "롯데지알에스_타코나인", "orderer": "송재우사원", "mgr": "", "tel": "", "due": "2026-12-11", "ship": "2026-12", "model": "LMUCD-930RS", "qty": 1, "body": "LUCD-934RG", "special": "X", "cool": "간냉", "bodySize": "900*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "900*750", "topNote": "뒤로 +50mm 연장 (이미지참조)", "note": "", "code": "FT00A94LC00001", "status": "정상", "memo": "12월 발주서(PDF) 원본행 C03", "src": "pdf"}, {"id": "2026-12-011-4", "no": "12-011", "year": 2026, "line": 4, "date": "2026-12-01", "cust": "롯데지알에스_타코나인", "orderer": "송재우사원", "mgr": "", "tel": "", "due": "2026-12-11", "ship": "2026-12", "model": "LMUCD-1230RS", "qty": 1, "body": "LUCD-1234RG", "special": "X", "cool": "간냉", "bodySize": "1200*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1200*750", "topNote": "뒤로 +50mm 연장 (이미지참조)", "note": "", "code": "FT10A94LC00001", "status": "정상", "memo": "12월 발주서(PDF) 원본행 C04", "src": "pdf"}, {"id": "2026-12-011-5", "no": "12-011", "year": 2026, "line": 5, "date": "2026-12-01", "cust": "롯데지알에스_타코나인", "orderer": "송재우사원", "mgr": "", "tel": "", "due": "2026-12-11", "ship": "2026-12", "model": "LMT-1220RS", "qty": 1, "body": "LT-1224RS", "special": "X", "cool": "간냉", "bodySize": "1200*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1200*750", "topNote": "뒤로 +50mm 연장 (이미지참조)", "note": "", "code": "FS10A94LC00004", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-011-6", "no": "12-011", "year": 2026, "line": 6, "date": "2026-12-01", "cust": "롯데지알에스_타코나인", "orderer": "송재우사원", "mgr": "", "tel": "", "due": "2026-12-11", "ship": "2026-12", "model": "LMTB-1220RS", "qty": 1, "body": "LTB-1224RS", "special": "X", "cool": "간냉", "bodySize": "1200*700*900", "topChange": "O", "bodyNote": "좌기계", "topSize": "1200*750", "topNote": "뒤로 +50mm 연장 (이미지참조)", "note": "", "code": "FP10A94LC00008", "status": "정상", "memo": "12월 발주서(PDF) 원본행 C09", "src": "pdf"}, {"id": "2026-12-011-7", "no": "12-011", "year": 2026, "line": 7, "date": "2026-12-01", "cust": "롯데지알에스_타코나인", "orderer": "송재우사원", "mgr": "", "tel": "", "due": "2026-12-11", "ship": "2026-12", "model": "LMUCD-1230RS", "qty": 1, "body": "LUCD-1234RG", "special": "X", "cool": "간냉", "bodySize": "1200*700*900", "topChange": "O", "bodyNote": "좌기계", "topSize": "1200*750", "topNote": "뒤로 +50mm 연장 (이미지참조)", "note": "", "code": "FT10A94LC00002", "status": "정상", "memo": "12월 발주서(PDF) 원본행 C10", "src": "pdf"}, {"id": "2026-12-012-1", "no": "12-012", "year": 2026, "line": 1, "date": "2026-12-02", "cust": "케이에스씨주방산업(국제냉동)", "orderer": "권하늘 사원", "mgr": "", "tel": "", "due": "2026-12-31", "ship": "2026-12", "model": "LMCBD-920RS", "qty": 1, "body": "LCBD-924RG", "special": "O", "cool": "간냉", "bodySize": "900 X 700", "topChange": "O", "bodyNote": "좌기계", "topSize": "900 X 820", "topNote": "상판만 뒤로 +120MM", "note": "", "code": "FU00A94LC00002", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-012-2", "no": "12-012", "year": 2026, "line": 2, "date": "2026-12-02", "cust": "케이에스씨주방산업(국제냉동)", "orderer": "권하늘 사원", "mgr": "", "tel": "", "due": "2026-12-31", "ship": "2026-12", "model": "LMCBD-920RRS", "qty": 1, "body": "LCBD-924RG(R)", "special": "O", "cool": "간냉", "bodySize": "900 X 700", "topChange": "O", "bodyNote": "우기계", "topSize": "900 X 820", "topNote": "상판만 뒤로 +120MM", "note": "", "code": "FU01A94LC00001", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-013-1", "no": "12-013", "year": 2026, "line": 1, "date": "2026-12-03", "cust": "비읍(베이콜로지세종)", "orderer": "권하늘 사원", "mgr": "", "tel": "", "due": "2026-12-10", "ship": "2026-12", "model": "LT-1224R(R)", "qty": 1, "body": "LT-1224RRS", "special": "X", "cool": "간냉", "bodySize": "1200 X 700", "topChange": "O", "bodyNote": "우기계", "topSize": "1200 X 700", "topNote": "상판 부착(LT-1224R(R) 동일)", "note": "", "code": "F112A94LC00011", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-014-1", "no": "12-014", "year": 2026, "line": 1, "date": "2026-12-04", "cust": "백산종합주방", "orderer": "권하늘/이다희 사원", "mgr": "", "tel": "", "due": "2026-12-17", "ship": "2026-12", "model": "LMTB-910RS", "qty": 1, "body": "LTB-914RS", "special": "X", "cool": "간냉", "bodySize": "900 X 700", "topChange": "O", "bodyNote": "좌기계", "topSize": "900 X 700", "topNote": "1/3밧드*6EA(세로)-LTB-914R 동일 / 이동식쫄대 / 앞으로 +50MM", "note": "", "code": "FP00A94LC00001", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-015-1", "no": "12-015", "year": 2026, "line": 1, "date": "2026-12-04", "cust": "잠실롯데월드점(직영)", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-18", "ship": "2026-12", "model": "LMT-1220RS3", "qty": 2, "body": "LT-1224RS", "special": "X", "cool": "간냉", "bodySize": "1200*700*910", "topChange": "", "bodyNote": "좌기계", "topSize": "1200*750", "topNote": "써브웨이유니트/걸레받이포함/경첩적용/상판 뒤로 50MM연장", "note": "총 2대, 제품높이 910MM, 12/18까지 입고", "code": "FS14A94LC00007~8", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-016-1", "no": "12-016", "year": 2026, "line": 1, "date": "2026-12-04", "cust": "인천올리브백화점점(직영)", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-14", "ship": "2026-12", "model": "LMT-1520RS3", "qty": 1, "body": "LT-1524RS", "special": "X", "cool": "간냉", "bodySize": "1500*700*910", "topChange": "", "bodyNote": "좌기계", "topSize": "1500*750", "topNote": "써브웨이유니트/걸레받이포함/경첩적용/상판 뒤로 50MM연장", "note": "제품높이 910MM, 12/14까지 입고", "code": "FS24A94LC00011", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-017-1", "no": "12-017", "year": 2026, "line": 1, "date": "2026-12-04", "cust": "엠케이시스템", "orderer": "송재우 사원", "mgr": "", "tel": "", "due": "2026-12-17", "ship": "2026-12", "model": "LMT-910RS", "qty": 1, "body": "LT-914RS", "special": "X", "cool": "간냉", "bodySize": "900 X 700", "topChange": "O", "bodyNote": "좌기계", "topSize": "1000 X 750", "topNote": "상판만 뒤로 +50MM / 상판 양옆 +50MM / 뒷백 50*150 추가", "note": "", "code": "FS00A94LC00001", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-018-1", "no": "12-018", "year": 2026, "line": 1, "date": "2026-12-07", "cust": "다솜코리아", "orderer": "송재우사원", "mgr": "", "tel": "", "due": "2026-12-14", "ship": "2026-12", "model": "LT-1834R-SSD", "qty": 1, "body": "LT-1834R-SSD", "special": "X", "cool": "간냉", "bodySize": "1800*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1800*700", "topNote": "LT-1834R 몸체를 LT-1834R-SSD 동일사양으로 개조", "note": "", "code": "F137A94LC00031", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-019-1", "no": "12-019", "year": 2026, "line": 1, "date": "2026-12-04", "cust": "엠케이시스템", "orderer": "송재우 사원", "mgr": "", "tel": "", "due": "2026-12-17", "ship": "2026-12", "model": "LMT-910FS", "qty": 1, "body": "LT-914FS", "special": "X", "cool": "간냉", "bodySize": "900 X 700", "topChange": "O", "bodyNote": "좌기계", "topSize": "1000 X 750", "topNote": "상판만 뒤로 +50MM / 상판 양옆 +50MM / 뒷백 50*150 추가", "note": "", "code": "FR00A94LC00001", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-020-1", "no": "12-020", "year": 2026, "line": 1, "date": "2026-12-08", "cust": "블루닉스", "orderer": "이지혜 과장", "mgr": "", "tel": "", "due": "2026-12-14", "ship": "2026-12", "model": "LT-1524F", "qty": 1, "body": "LT-1524FS", "special": "X", "cool": "간냉", "bodySize": "1500*700", "topChange": "O", "bodyNote": "좌기계", "topSize": "1500*700", "topNote": "LT-1524F / 상판부착", "note": "", "code": "F420A94LC00031", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-021-1", "no": "12-021", "year": 2026, "line": 1, "date": "2026-12-08", "cust": "써브웨이-목동", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-16", "ship": "2026-12", "model": "LMT-1520RS3", "qty": 1, "body": "LT-1524RS", "special": "X", "cool": "간냉", "bodySize": "1500*700*910", "topChange": "", "bodyNote": "좌기계", "topSize": "1500*750", "topNote": "써브웨이유니트/걸레받이포함/경첩적용/상판 뒤로 50MM연장", "note": "제품높이 910MM, 12/16까지 입고", "code": "FS24A94LC00012", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-022-1", "no": "12-022", "year": 2026, "line": 1, "date": "2026-12-08", "cust": "써브웨이-인천인하대학사거리점", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-16", "ship": "2026-12", "model": "LMT-1830RS3", "qty": 1, "body": "LT-1834RS", "special": "X", "cool": "간냉", "bodySize": "1800*700*910", "topChange": "", "bodyNote": "좌기계", "topSize": "1800*750", "topNote": "써브웨이유니트/걸레받이포함/경첩적용/상판 뒤로 50MM연장", "note": "제품높이 910MM, 12/16까지 입고", "code": "FS34A94LC00003", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-023-1", "no": "12-023", "year": 2026, "line": 1, "date": "2026-12-09", "cust": "주원키친시스템", "orderer": "김예지사원,조준영과장", "mgr": "", "tel": "", "due": "2026-12-15", "ship": "2026-12", "model": "LMT-1830RS", "qty": 1, "body": "LT-1834RS", "special": "X", "cool": "간냉", "bodySize": "1800*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1800*750", "topNote": "상판만 뒤로 50", "note": "", "code": "FS30A94LC00005", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-024-1", "no": "12-024", "year": 2026, "line": 1, "date": "2026-12-10", "cust": "키친탑-안성", "orderer": "김예지사원", "mgr": "", "tel": "", "due": "2026-12-17", "ship": "2026-12", "model": "LMTB-1830RRS", "qty": 1, "body": "LTB-1834RRS", "special": "X", "cool": "간냉", "bodySize": "1800*700*850", "topChange": "O", "bodyNote": "우기계", "topSize": "1800*800", "topNote": "상판부착 → 상판 앞으로 +100 연장 변경발주", "note": "", "code": "FP31A94LC00002", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-025-1", "no": "12-025", "year": 2026, "line": 1, "date": "2026-12-11", "cust": "신세계푸드이베이커리부천점", "orderer": "블루닉스 주식회사-정주원차장", "mgr": "", "tel": "", "due": "2026-12-24", "ship": "2026-12", "model": "LMTP-1830RS", "qty": 1, "body": "LPT-1834RS", "special": "X", "cool": "간냉", "bodySize": "1800*750*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1800*900", "topNote": "앞 작업대 150 연장", "note": "이미지참조, 12/24까지 입고, 앞작업대 490 이상", "code": "FV30A94LC00001", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-026-1", "no": "12-026", "year": 2026, "line": 1, "date": "2026-12-10", "cust": "한일오닉스_한화비전 기계사옥", "orderer": "김예지사원,조준영과장", "mgr": "", "tel": "", "due": "2026-12-29", "ship": "2026-12", "model": "LMT-1220RS", "qty": 1, "body": "LT-1224RS", "special": "X", "cool": "간냉", "bodySize": "1200*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1200*750", "topNote": "상판만 뒤로 50", "note": "", "code": "FS10A94LC00005", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-026-2", "no": "12-026", "year": 2026, "line": 2, "date": "2026-12-10", "cust": "한일오닉스_한화비전 기계사옥", "orderer": "김예지사원,조준영과장", "mgr": "", "tel": "", "due": "2026-12-29", "ship": "2026-12", "model": "LT-1524R", "qty": 1, "body": "LT-1524RS", "special": "X", "cool": "간냉", "bodySize": "1500*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1500*700", "topNote": "상판부착", "note": "", "code": "F120A94LC00031", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}, {"id": "2026-12-027-1", "no": "12-027", "year": 2026, "line": 1, "date": "2026-12-14", "cust": "유얼키친", "orderer": "송재우사원", "mgr": "", "tel": "", "due": "2026-12-22", "ship": "2026-12", "model": "LMTB-1830RS", "qty": 1, "body": "LTB-1834RS", "special": "X", "cool": "간냉", "bodySize": "1800*700*850", "topChange": "O", "bodyNote": "좌기계", "topSize": "1800*700", "topNote": "우측 풀밧드*3EA, 이동식 쫄대 / 원형 타공 1EA", "note": "첨부파일(도면) 참조", "code": "FP30A94LC00003", "status": "정상", "memo": "12월 발주서(PDF)", "src": "pdf"}];
+const RESERVED_DEFAULT = [{"code": "F200A94LB00031", "no": "10-043", "cust": ""}, {"code": "FS14A94LB00001", "no": "10-045", "cust": ""}, {"code": "FS14A94LB00002", "no": "10-045", "cust": ""}, {"code": "FV10A94LB00001", "no": "10-047", "cust": ""}, {"code": "FS20A94LB00001", "no": "10-048", "cust": ""}, {"code": "FS20A94LB00002", "no": "10-048", "cust": ""}, {"code": "FS23A94LB00001", "no": "10-052", "cust": ""}, {"code": "FS23A94LB00002", "no": "10-052", "cust": ""}, {"code": "FS23A94LB00003", "no": "10-052", "cust": ""}, {"code": "FP21A94LB00001", "no": "10-053", "cust": ""}, {"code": "FS14A94LB00003", "no": "10-054", "cust": ""}, {"code": "FS22A94LB00001", "no": "10-055", "cust": ""}, {"code": "FP20A94LB00001", "no": "10-056", "cust": ""}, {"code": "FS24A94LB00001", "no": "10-057", "cust": ""}, {"code": "FS14A94LB00004", "no": "10-057", "cust": ""}, {"code": "FS24A94LB00002", "no": "11-001", "cust": ""}, {"code": "FS14A94LB00005", "no": "11-001", "cust": ""}, {"code": "FS14A94LB00006", "no": "11-002", "cust": ""}, {"code": "FS14A94LB00007", "no": "11-002", "cust": ""}, {"code": "FS04A94LB00001", "no": "11-003", "cust": ""}, {"code": "FS14A94LB00008", "no": "11-003", "cust": ""}, {"code": "FS04A94LB00002", "no": "11-004", "cust": ""}, {"code": "FS14A94LB00009", "no": "11-004", "cust": ""}, {"code": "FS13A94LB00001", "no": "11-005", "cust": ""}, {"code": "FS13A94LB00002", "no": "11-005", "cust": ""}, {"code": "FS14A94LB00010", "no": "11-006", "cust": ""}, {"code": "FP11A94LB00001", "no": "11-007", "cust": ""}, {"code": "FP20A94LB00002", "no": "11-007", "cust": ""}, {"code": "FP30A94LB00001", "no": "11-008", "cust": ""}, {"code": "FP30A94LB00002", "no": "11-008", "cust": ""}, {"code": "FP00A94LB00001", "no": "11-008", "cust": ""}, {"code": "FP10A94LB00001", "no": "11-009", "cust": ""}, {"code": "FS24A94LB00003", "no": "11-010", "cust": ""}, {"code": "FS24A94LB00004", "no": "11-010", "cust": ""}, {"code": "FS14A94LB00011", "no": "11-011", "cust": ""}, {"code": "FS14A94LB00012", "no": "11-011", "cust": ""}, {"code": "FS24A94LB00005", "no": "11-012", "cust": ""}, {"code": "FS00A94LB00001", "no": "11-013", "cust": ""}, {"code": "FP00A94LB00002", "no": "11-014", "cust": ""}, {"code": "FS00A94LB00002", "no": "11-014", "cust": ""}, {"code": "FU00A94LB00001", "no": "11-014", "cust": ""}, {"code": "FS22A94LB00002", "no": "11-016", "cust": ""}, {"code": "FS22A94LB00003", "no": "11-016", "cust": ""}, {"code": "FP10A94LB00002", "no": "11-017", "cust": ""}, {"code": "FP10A94LB00003", "no": "11-017", "cust": ""}, {"code": "FS20A94LB00003", "no": "11-018", "cust": ""}, {"code": "FS24A94LB00006", "no": "11-019", "cust": ""}, {"code": "FP10A94LB00004", "no": "11-020", "cust": ""}, {"code": "FS10A94LB00001", "no": "11-021", "cust": ""}, {"code": "FS20A94LB00004", "no": "11-021", "cust": ""}, {"code": "FP30A94LB00003", "no": "11-021", "cust": ""}, {"code": "FP10A94LB00005", "no": "11-021", "cust": ""}, {"code": "FS10A94LB00002", "no": "11-021", "cust": ""}, {"code": "FS00A94LB00003", "no": "11-021", "cust": ""}, {"code": "FP30A94LB00004", "no": "11-022", "cust": ""}, {"code": "F132A94LB00001", "no": "11-023", "cust": ""}, {"code": "FS34A94LB00001", "no": "11-024", "cust": ""}, {"code": "FS30A94LC00001", "no": "11-025", "cust": ""}, {"code": "FS20A94LC00001", "no": "11-025", "cust": ""}, {"code": "FS30A94LC00002", "no": "11-026", "cust": ""}, {"code": "FS31A94LC00001", "no": "11-026", "cust": ""}, {"code": "FS15A94LB00001~2", "no": "11-027", "cust": ""}, {"code": "FS15A94LC00001~2", "no": "11-028", "cust": ""}, {"code": "FP21A94LB00002", "no": "11-029", "cust": ""}, {"code": "FP20A94LB00003~4", "no": "11-029", "cust": ""}, {"code": "FS11A94LB00001", "no": "11-030", "cust": ""}, {"code": "FS24A94LB00007", "no": "11-032", "cust": ""}, {"code": "FP10A94LB00006", "no": "11-033", "cust": ""}, {"code": "FP00A94LB00003", "no": "11-033", "cust": ""}, {"code": "FR20A94LB00001", "no": "11-034", "cust": ""}, {"code": "FS20A94LB00005", "no": "11-034", "cust": ""}, {"code": "FP20A94LB00005", "no": "11-035", "cust": ""}, {"code": "FS14A94LC00001~2", "no": "11-036", "cust": ""}, {"code": "FS24A94LC00001~2", "no": "11-037", "cust": ""}, {"code": "FP10A94LC00001", "no": "11-038", "cust": ""}, {"code": "FS14A94LC00003~4", "no": "11-039", "cust": ""}, {"code": "FS24A94LC00003~4", "no": "11-040", "cust": ""}, {"code": "FS34A94LC00001", "no": "11-041", "cust": ""}, {"code": "FS14A94LC00005", "no": "11-042", "cust": ""}, {"code": "FS24A94LC00005~6", "no": "11-043", "cust": ""}, {"code": "FP20A94LC00001", "no": "11-044", "cust": ""}, {"code": "FP10A94LB00007", "no": "11-045", "cust": ""}, {"code": "FS24A94LC00007", "no": "11-046", "cust": ""}, {"code": "FS14A94LC00006", "no": "11-046", "cust": ""}];
+let RESV = RESERVED_DEFAULT.slice();
+const LSR={get(){try{return JSON.parse(localStorage.getItem("chaebeon-reserved-2612")||"null");}catch(e){return null;}},put(r){try{localStorage.setItem("chaebeon-reserved-2612",JSON.stringify(r));}catch(e){}}};
+const SET = {buyer:"F", fixed:"A94", years:{2022:"T",2023:"W",2024:"X",2025:"Y",2026:"L",2027:"P",2028:"Q"}};
+const MC = "123456789ABC";
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad = (n, w) => String(n).padStart(w, "0");
+
+/* ---------- numbering rules (same as tested sheet version) ---------- */
+function modelKey(m){const t=String(m||"").trim().toUpperCase().match(/^([A-Z]+)-(\d{3,4})(.*)$/);if(!t)return null;return t[1]+"-"+t[3].trim()+"|"+parseInt(t[2].slice(0,t[2].length-2),10)*100;}
+const normM=m=>String(m||"").trim().toUpperCase().replace(/^LMPT-/,"LMTP-");
+function modelRows(m){const u=normM(m);return MODELS.filter(x=>normM(x.model)===u&&String(x.serial||"").trim());}
+function kindOf(m){const rs=modelRows(m);if(!rs.length)return null;const f=rs.find(x=>/^F[0-9A-Z]{3}$/.test(String(x.serial).trim().toUpperCase()))||rs[0];return String(f.serial).trim().toUpperCase();}
+function toDate(v){const t=String(v||"").trim().match(/^(\d{2,4})[-.\/년\s]+(\d{1,2})[-.\/월\s]+(\d{1,2})/);if(!t)return null;let y=+t[1];if(y<100)y+=2000;return new Date(y,+t[2]-1,+t[3]);}
+function shipMonth(manual,due,od){if(manual){const t=String(manual).match(/(\d{4})\D+(\d{1,2})/);if(t)return{y:+t[1],m:+t[2]};}const d=toDate(due)||toDate(od);return d?{y:d.getFullYear(),m:d.getMonth()+1}:null;}
+function parseCode(code,qty){const t=String(code||"").trim().match(/^(.{9})(\d{5})(?:~(\d+))?$/);if(!t)return null;const s=+t[2];let e=t[3]?+t[3]:s+Math.max(+qty||1,1)-1;if(e<s)e=s+Math.max(+qty||1,1)-1;return{prefix:t[1],start:s,end:e};}
+function freeStart(used,q){let s=1;for(const k in used)if(used[k]&&+k>=s)s=+k+1;return s;}
+function plan(rows,order){
+  const used={};
+  rows.forEach(r=>{if(r.status==="수정전"||(order.skip&&order.skip.includes(r.id)))return;const p=parseCode(r.status==="취소"?(r.cancelled||r.code):r.code,r.qty);if(!p)return;(used[p.prefix]=used[p.prefix]||{});for(let n=p.start;n<=p.end;n++)used[p.prefix][n]=true;});
+  RESV.forEach(x=>{const p=parseCode(x.code,1);if(!p)return;(used[p.prefix]=used[p.prefix]||{});for(let n=p.start;n<=p.end;n++)used[p.prefix][n]=true;});
+  const od=toDate(order.date);if(!od)throw new Error("발주일을 입력하세요.");
+  const sm=shipMonth(order.ship,order.due,order.date);const yc=SET.years[sm.y];if(!yc)throw new Error(sm.y+"년 년도코드가 없습니다.");
+  const bad=[];const st=order.status||"정상";
+  const info=order.lines.map(l=>{if(l.exclude)return null;const k=kindOf(l.model);if(!k){bad.push(l.model);return null;}const q=Math.max(parseInt(l.qty,10)||1,1);return{q,pre:k+SET.fixed+yc+MC[sm.m-1]};});
+  const codes=order.lines.map(()=>null);
+  order.lines.forEach((l,i)=>{const f=info[i];if(!f||!l.keep)return;const p=parseCode(l.keep,l.keepQty||1);if(!p||p.prefix!==f.pre||p.end-p.start+1!==f.q)return;used[f.pre]=used[f.pre]||{};
+    for(let n=p.start;n<=p.end;n++)if(used[f.pre][n])return;for(let n=p.start;n<=p.end;n++)used[f.pre][n]=true;codes[i]={code:l.keep,status:st};});
+  order.lines.forEach((l,i)=>{if(codes[i])return;if(l.exclude){codes[i]={code:"",status:"채번제외"};return;}const f=info[i];if(!f)return;used[f.pre]=used[f.pre]||{};const s=freeStart(used[f.pre],f.q);for(let n=s;n<s+f.q;n++)used[f.pre][n]=true;
+    codes[i]={code:f.pre+pad(s,5)+(f.q>1?"~"+(s+f.q-1):""),status:st};});
+  if(bad.length)throw new Error("기종코드를 찾을 수 없는 모델명: "+bad.join(", "));
+  const y=od.getFullYear(),m=od.getMonth()+1;let max=0;
+  rows.forEach(r=>{const t=String(r.no||"").match(/^(\d{2})-(\d+)$/);if(t&&+t[1]===m&&+r.year===y)max=Math.max(max,+t[2]);});
+  let no=pad(m,2)+"-"+pad(max+1,3),year=y;
+  if(order.base){const bs=order.base;let rv=0;rows.forEach(r=>{if(+r.year!==+order.baseYear)return;const t=String(r.no||"").match(/^(\d{2}-\d+)(?:-(\d+))?$/);if(t&&t[1]===bs)rv=Math.max(rv,+(t[2]||0));});no=bs+"-"+(rv+1);year=+order.baseYear;}
+  return{no,year,ship:sm.y+"-"+pad(sm.m,2),codes};
+}
+
+/* ---------- storage: shared db when available, else this browser ---------- */
+let ROWS=[], db=null, user=null, names={}, mode="loading";
+const TAB="t"+Math.random().toString(36).slice(2);
+const LS={get(){try{return JSON.parse(localStorage.getItem("chaebeon-rows-2612")||"null");}catch(e){return null;}},put(r){try{localStorage.setItem("chaebeon-rows-2612",JSON.stringify(r));}catch(e){}}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function retry(fn){try{return await fn();}catch(e){if(e&&e.code==="unavailable"){await sleep(400+Math.random()*600);return fn();}throw e;}}
+function setConn(cls,txt){const c=$("#conn");c.className="conn "+cls;c.textContent=txt;}
+const LSIO={get(){try{return JSON.parse(localStorage.getItem("chaebeon-inout-2612")||"null");}catch(e){return null;}},put(r){try{localStorage.setItem("chaebeon-inout-2612",JSON.stringify(r));}catch(e){}}};
+let IO={},IOMETA={};
+const LSM={get(){try{return JSON.parse(localStorage.getItem("chaebeon-models")||"null");}catch(e){return null;}},put(r){try{localStorage.setItem("chaebeon-models",JSON.stringify(r));}catch(e){}}};
+function useLocal(){mode="local";RESV=LSR.get()||RESERVED_DEFAULT.slice();let r=LS.get();if(!r){r=SEED;LS.put(r);}ROWS=r;MODELS=LSM.get()||MODELS_DEFAULT.slice();{const x=LSIO.get()||{};IO=Object.assign({},IO_DEFAULT.io);Object.entries(x.io||{}).forEach(([sn,v])=>{IO[sn]=Object.assign({},v);if(v.outTo===undefined)IO[sn].outTo=(v.out&&IO_DEFAULT.io[sn]&&IO_DEFAULT.io[sn].out===v.out)?IO_DEFAULT.io[sn].outTo:"";});IOMETA=x.meta||IO_DEFAULT.meta;}setConn("warn","이 브라우저에만 저장됨 (공유 안 됨)");renderAll();}
+window.addEventListener("storage",e=>{if(mode!=="local"||e.key!=="chaebeon-rows-2612")return;const r=LS.get();if(r){ROWS=r;renderAll();if(!done)preview();}});
+async function start(){
+  const timer=setTimeout(()=>{if(mode==="loading")useLocal();},10000);
+  try{db=await window.claude?.use?.("db");user=await window.claude?.use?.("user");}catch(e){db=null;}
+  if(!db){clearTimeout(timer);if(mode==="loading")useLocal();return;}
+  const late=setTimeout(()=>{if(mode!=="db")setConn("warn","공유 저장소에 아직 연결되지 않았습니다");},10000);
+  db.collection("models").onSnapshot(async s=>{
+    if(s.docs.length){MODELS=s.docs.map(d=>Object.assign({id:d.id},d.data()));renderAll();return;}
+    if(s.metadata.fromCache)return;
+    try{const m=await db.doc("meta/models").get();if(m.exists){MODELS=[];renderAll();return;}for(const x of MODELS_DEFAULT){const{id,...b}=x;await retry(()=>db.doc("models/"+id).set(b));}await db.doc("meta/models").set({seeded:true});}catch(e){}
+  },e=>{});
+  db.collection("inout").onSnapshot(s=>{IO={};s.docs.forEach(d=>IO[d.id]=d.data());renderAll();},e=>{});
+  db.doc("meta/reserved").onSnapshot(s=>{if(s.metadata&&s.metadata.fromCache&&!s.exists)return;RESV=s.exists&&Array.isArray(s.data().codes)?s.data().codes:RESERVED_DEFAULT.slice();renderAll();},e=>{});
+  db.doc("meta/inout").onSnapshot(s=>{IOMETA=s.exists?s.data():{};if(!$("#v-admin").hidden)renderAdmin();},e=>{});
+  db.collection("lines").onSnapshot(s=>{
+    if(!s.metadata.fromCache){clearTimeout(late);clearTimeout(timer);}
+    mode="db";ROWS=s.docs.map(d=>Object.assign({id:d.id},d.data()));
+    setConn("ok","공유 저장 · "+ROWS.length+"줄");renderAll();resolveNames();
+  },e=>{setConn("warn","공유 저장소 오류: "+(e.code||""));});
+}
+async function resolveNames(){if(!user)return;const ids=[...new Set(ROWS.map(r=>r.by).filter(Boolean))].filter(i=>!(i in names));if(!ids.length)return;try{const ps=await user.profiles(ids);ids.forEach(i=>names[i]=(ps[i]&&ps[i].name)||"");renderList();}catch(e){}}
+/* 채번 잠금: 한 번에 한 명만 번호를 계산·저장. 작업 중에는 3초마다 연장, 끝나면 바로 풀어 줌.
+   브라우저가 닫히거나 멈추면 연장이 끊겨 최대 15초 뒤 저절로 풀림. */
+const LOCK_TTL=15000;let lockBeat=null,lockLost=false,haveLock=false;
+async function lock(onWait){
+  if(mode!=="db")return true;
+  const ref=db.doc("locks/numbering");const t0=Date.now();
+  while(Date.now()-t0<90000){const r=await retry(()=>ref.acquire({holder:TAB,ttlMs:LOCK_TTL,data:{owner:TAB}}));
+    if(r.acquired){lockLost=false;haveLock=true;clearInterval(lockBeat);lockBeat=setInterval(()=>{ref.acquire({holder:TAB,ttlMs:LOCK_TTL}).then(x=>{if(!x.acquired)lockLost=true;}).catch(()=>{});},3000);return true;}
+    if(onWait)onWait();await sleep(500+Math.random()*700);}
+  return false;
+}
+async function holdLock(){if(mode!=="db")return;const ref=db.doc("locks/numbering");const r=await retry(()=>ref.acquire({holder:TAB,ttlMs:LOCK_TTL}));let mine=r.acquired&&!lockLost;if(mine){const d=await retry(()=>ref.get());mine=!!(d.exists&&d.data()&&d.data().owner===TAB);}if(!mine){lockLost=true;throw new Error("저장 도중 15초 넘게 연결이 끊겨(절전·네트워크 지연 등) 등록을 멈췄습니다. 다시 눌러 등록해 주세요.");}}
+async function unlock(){clearInterval(lockBeat);lockBeat=null;if(mode!=="db"||!haveLock)return;haveLock=false;try{await db.doc("locks/numbering").acquire({holder:TAB,ttlMs:1000});}catch(e){}}
+async function freshRows(){if(mode!=="db"){const r=LS.get();if(r)ROWS=r;return ROWS;}const s=await retry(()=>db.collection("lines").get());if(s.metadata&&s.metadata.fromCache)throw new Error("공유 저장소에서 최신 목록을 받지 못했습니다. 네트워크를 확인하고 다시 눌러 주세요.");return s.docs.map(d=>Object.assign({id:d.id},d.data()));}
+async function putRow(r){if(mode==="db"){const{id,...b}=r;await retry(()=>db.doc("lines/"+id).set(b));}else{const i=ROWS.findIndex(x=>x.id===r.id);if(i>=0)ROWS[i]=r;else ROWS.push(r);LS.put(ROWS);renderAll();}}
+async function patchRow(id,p){if(mode==="db"){await retry(()=>db.doc("lines/"+id).update(p));}else{const r=ROWS.find(x=>x.id===id);Object.assign(r,p);LS.put(ROWS);renderAll();}}
+
+/* ---------- new order form ---------- */
+// t: in=free input+list, sel=select box, lst=pick from list (or type)
+const LF=[["model","모델명 *","","wide","in"],["qty","수량 *","1","","num"],["body","사용몸체 *","","wide","in"],["bodyNote","기계실 선택 *","","","sel",["좌기계","우기계"]],["special","특주진행여부 *","","","sel",["O","X"]],["cool","간냉/직냉 *","","","sel",["간냉","직냉"]],["topChange","상판변경여부 *","","","sel",["O","X"]],["bodySize","몸체 규격 *","","wide","txt"],["topSize","상판 규격(WxD) *","","","txt"],["topNote","상판 특이사항","직접 입력","wide","txt"]];
+const REQ=["model","qty","body","special","cool","topChange","bodyNote","bodySize","topSize"];
+const uniq=a=>[...new Set(a.filter(Boolean).map(x=>String(x).trim()).filter(Boolean))];
+const DEPTH={900:"910",1200:"1220",1500:"1520",1800:"1830",2100:"2130"};
+function modelList(){return uniq(MODELS.map(x=>String(x.model||"").toUpperCase())).sort();}
+function bodyList(){return uniq(MODELS.map(x=>x.body&&x.body!=="완제품"?String(x.body).toUpperCase():(x.body==="완제품"?String(x.model).toUpperCase():"")).concat(ROWS.map(r=>String(r.body||"").toUpperCase()))).sort();}
+function widthOf(m){const t=String(m||"").toUpperCase().match(/-(\d{3,4})/);return t?parseInt(t[1].slice(0,t[1].length-2),10)*100:0;}
+function optsFor(k,model){const w=widthOf(model);const used=uniq(ROWS.map(r=>r[k]));
+  const base={bodySize:w?[w+"*700",w+"*700*910",w+"*750*910"]:[],topSize:w?[w+"*700",w+"*750",w+"*800"]:[],bodyNote:["좌기계","우기계"],topNote:["도면 참조","써브웨이유니트/걸레받이포함/경첩적용"]}[k]||[];
+  return uniq(base.concat(used.filter(v=>!w||k==="bodyNote"||k==="topNote"||String(v).startsWith(String(w))))).slice(0,40);}
+function fillLists(){$("#dl-model").innerHTML=modelList().map(m=>`<option value="${esc(m)}">`).join("");$("#dl-body").innerHTML=bodyList().map(m=>`<option value="${esc(m)}">`).join("");}
+function fillLineLists(el){const m=el.querySelector('[data-k="model"]').value;el.querySelectorAll("datalist[data-for]").forEach(d=>{d.innerHTML=optsFor(d.dataset.for,m).map(v=>`<option value="${esc(v)}">`).join("");});}
+function autoBody(el){const m=el.querySelector('[data-k="model"]').value.trim().toUpperCase(),b=el.querySelector('[data-k="body"]');if(!m)return;const mb=modelRows(m).map(x=>x.body).filter(x=>x&&x!=="완제품");let best=mb[0];if(!best){const c={};ROWS.forEach(r=>{if(String(r.model).toUpperCase()===m&&r.body)c[r.body]=(c[r.body]||0)+1;});best=Object.keys(c).sort((a,b)=>c[b]-c[a])[0];}
+  if(best){b.value=best;b.dataset.auto="1";b.classList.remove("bad");}else if(b.dataset.auto==="1"){b.value="";b.dataset.auto="";}
+  autoMech(el,m);}
+function autoMech(el,m){const s=el.querySelector('[data-k="bodyNote"]');if(!s||!m)return;if(s.value&&s.dataset.auto!=="1")return;s.value=/RRS/.test(m)?"우기계":"좌기계";s.dataset.auto="1";s.classList.remove("bad");}
+let nLines=0;
+let uid=0;
+function addLine(){if(nLines>=10)return;nLines++;uid++;const d=document.createElement("div");d.className="line";d.dataset.i=nLines;
+  d.innerHTML=`<div class="ln">${nLines}<button class="del no-print" title="이 줄 삭제" data-del="1">×</button></div><div class="lf">${LF.map(([k,l,ph,w,t,o])=>`<label class="f ${w}">${l}${t==="sel"?`<select id="l${uid}-${k}" data-k="${k}"><option value="">선택</option>${o.map(v=>`<option>${v}</option>`).join("")}</select>`:t==="num"?`<input id="l${uid}-${k}" data-k="${k}" type="number" min="1" value="1">`:t==="in"?`<input id="l${uid}-${k}" data-k="${k}" class="up" autocomplete="off" list="${k==="model"?"dl-model":"dl-body"}" placeholder="${esc(ph)}">`:`<input id="l${uid}-${k}" data-k="${k}" autocomplete="off" placeholder="${esc(ph)}">`}</label>`).join("")}<label class="f" style="flex-direction:row;align-items:center;gap:6px;white-space:nowrap;grid-column:span 2"><input type="checkbox" data-k="exclude" style="width:auto">채번제외 (상판만 등)</label></div><div class="stamp"><span class="k">채번코드</span><span class="c">모델명을 입력하세요</span></div>`;
+  $("#lines").appendChild(d);fillLineLists(d);
+  d.querySelector('[data-k="model"]').addEventListener("change",()=>{autoBody(d);fillLineLists(d);preview();});}
+function validate(){document.querySelectorAll(".bad").forEach(e=>e.classList.remove("bad"));const miss=[];const flag=(el,name)=>{el.classList.add("bad");miss.push(name);};
+  [["#f-date","발주일"],["#f-cust","납품처"],["#f-orderer","발주자"],["#f-mgr","담당자"],["#f-tel","연락처"]].forEach(([id,n])=>{if(!$(id).value.trim())flag($(id),n);});
+  if(!$("#f-asap").checked&&!$("#f-due").value)flag($("#f-due"),"납품요청일");
+  else if($("#f-due").value&&$("#f-date").value&&$("#f-due").value<$("#f-date").value)flag($("#f-due"),"납품요청일(발주일 이전 날짜는 선택할 수 없습니다)");
+  let used=0;document.querySelectorAll(".line").forEach((el,i)=>{const f=k=>el.querySelector(`[data-k="${k}"]`);const blank=REQ.concat(["topNote"]).every(k=>k==="qty"||!f(k).value.trim());if(blank)return;used++;
+    REQ.forEach(k=>{if(!String(f(k).value).trim())flag(f(k),(i+1)+"번 줄 "+LF.find(x=>x[0]===k)[1].replace(" *",""));});});
+  if(!used){flag(document.querySelector('.line [data-k="model"]'),"모델명");}
+  if(!miss.length)return "";const b=document.querySelector(".bad");if(b)b.scrollIntoView({block:"center",behavior:"smooth"});
+  return "빈 칸이 있어 등록할 수 없습니다 (상판 특이사항만 비워 둘 수 있습니다):\n· "+miss.join("\n· ");}
+function readOrder(){return{date:$("#f-date").value,cust:$("#f-cust").value.trim(),due:$("#f-asap").checked?"ASAP":$("#f-due").value,orderer:$("#f-orderer").value.trim(),mgr:$("#f-mgr").value.trim(),tel:$("#f-tel").value.trim(),ship:"",note:$("#f-note").value.trim(),
+  lines:[...document.querySelectorAll(".line")].map(el=>{const o={};el.querySelectorAll("[data-k]").forEach(i=>o[i.dataset.k]=i.type==="checkbox"?i.checked:i.value.trim());o.model=o.model.toUpperCase();o.body=(o.body||"").toUpperCase();o.srcLine=+el.dataset.src||0;return o;}).filter(l=>l.model)};}
+let done=false;
+function syncDueMin(){const d=$("#f-date").value;$("#f-due").min=d||"";}
+function preview(){syncDueMin();
+  if(done)return;const o=readOrder();const els=[...document.querySelectorAll(".line")];
+  let p=null;try{p=o.lines.length&&o.date?plan(ROWS,{...o,lines:o.lines.map(l=>kindOf(l.model)||l.exclude?l:{...l,exclude:true})}):null;}catch(e){p=null;}
+  let j=0;els.forEach(el=>{const m=el.querySelector('[data-k="model"]').value.trim(),st=el.querySelector(".stamp"),c=st.querySelector(".c"),k=st.querySelector(".k");
+    if(!m){st.className="stamp";k.textContent="채번코드";c.textContent="모델명을 입력하세요";return;}
+    const ex=el.querySelector('[data-k="exclude"]').checked,kind=kindOf(m),code=p&&p.codes[j]?p.codes[j].code:"";j++;
+    if(ex){st.className="stamp";k.textContent="채번제외";c.textContent="번호 없음";}
+    else if(!kind){st.className="stamp bad";k.textContent="모델 목록에 없음";c.textContent="관리자 탭에서 모델을 추가하세요";}
+    else{st.className="stamp est";k.textContent="예상 · 시리얼 "+kind+(p?" · 출고월 "+p.ship:"");c.textContent=code||"발주일을 입력하세요";}
+  });
+}
+function msg(el,cls,t){el.innerHTML="";if(!t)return;const d=document.createElement("div");d.className="msg "+cls;d.textContent=t;el.appendChild(d);}
+let busy=false,wrote=[];
+async function delRow(id){if(mode==="db"){await retry(()=>db.doc("lines/"+id).delete());}else{ROWS=ROWS.filter(x=>x.id!==id);LS.put(ROWS);renderAll();}}
+async function submit(){wrote=[];
+  if(busy||done)return;const o=readOrder(),m=$("#newMsg");
+  const miss=validate();if(miss)return msg(m,"err",miss);
+  busy=true;$("#submit").disabled=true;$("#submit").textContent="등록 중…";msg(m,"","");
+  try{
+    const est=[...document.querySelectorAll(".line")].filter(el=>el.querySelector('[data-k="model"]').value.trim()).map(el=>{const st=el.querySelector(".stamp");return st.classList.contains("est")?st.querySelector(".c").textContent:"";});
+    if(!await lock(()=>{$("#submit").textContent="앞 사람 등록 끝나길 기다리는 중…";}))throw new Error("다른 사람의 등록이 오래 걸리고 있습니다. 잠시 후 다시 눌러 주세요.");
+    $("#submit").textContent="등록 중…";
+    const rows=await freshRows();
+    if(editing){const olds=rows.filter(r=>orderKey(r)===editing.key&&r.status!=="취소"&&r.status!=="수정전");o.status="수정";o.base=String(editing.no).split("-").slice(0,2).join("-");o.baseYear=editing.year;o.skip=olds.map(r=>r.id);
+      o.lines.forEach((l,i)=>{const src=olds.find(r=>r.line===l.srcLine);l.keep=src&&src.code?src.code:"";l.keepQty=src?src.qty:1;});o.date=o.date||editing.date;}
+    const p=plan(rows,o);const by=user?await user.id():null;const at=new Date().toISOString();
+    const out=o.lines.map((l,i)=>({id:p.year+"-"+p.no+"-"+(i+1)+"-"+TAB.slice(1,6),no:p.no,year:p.year,line:i+1,date:o.date,cust:o.cust,orderer:o.orderer,mgr:o.mgr,tel:o.tel,due:o.due,ship:p.ship,model:l.model.toUpperCase(),qty:Math.max(parseInt(l.qty,10)||1,1),body:l.body,special:l.special,cool:l.cool,bodySize:l.bodySize,topChange:l.topChange,bodyNote:l.bodyNote,topSize:l.topSize,topNote:l.topNote,note:i===0?o.note:"",code:p.codes[i].code,status:p.codes[i].status,by:by||"",at}));
+    await holdLock();
+    for(const r of out){await holdLock();wrote.push(r.id);await putRow(r);}wrote=[];
+    if(editing){for(const r of rows.filter(r=>orderKey(r)===editing.key&&r.status!=="취소"&&r.status!=="수정전"))await patchRow(r.id,{status:"수정전",memo:((r.memo?r.memo+" / ":"")+p.no+"로 수정 "+at.slice(0,16).replace("T"," "))});}
+    await unlock();
+    const k0=p.year+"|"+p.no;let dfail=0;
+    for(let i=0;i<pending.length;i++){try{await addDrawing(k0,pending[i]);}catch(e){dfail++;}}
+    done=true;
+    document.querySelectorAll(".line").forEach((el,i)=>{const st=el.querySelector(".stamp");if(!out[i])return;st.className="stamp done";st.querySelector(".k").textContent="확정 · 출고월 "+p.ship;st.querySelector(".c").textContent=out[i].code||"채번제외";});
+    msg(m,"ok",(editing?"수정본 저장 완료 · 발주번호 "+p.no+" (기존 "+editing.no+"은 '수정전'으로 남김)":"등록 완료 · 발주번호 "+p.no)+"\n"+out.map(r=>r.line+". "+r.model+" × "+r.qty+"  →  "+(r.code||"채번제외")).join("\n")+(pending.length?"\n도면 "+(pending.length-dfail)+"장 저장"+(dfail?" · "+dfail+"장 실패 (발주서 보기에서 다시 추가하세요)":""):""));
+    const b=document.createElement("button");b.className="btn sm";b.style.marginTop="8px";b.textContent="이 발주서 보기";b.onclick=()=>{closeEdit();showForm(p.year+"|"+p.no);};m.firstChild.appendChild(document.createElement("br"));m.firstChild.appendChild(b);
+    $("#submit").textContent="등록됨";if(!editing){const t=document.createElement("div");t.className="hint";t.style.marginTop="6px";t.textContent="다음 발주는 위의 '새 발주 등록' 탭을 누르면 빈 양식으로 시작합니다.";m.firstChild.appendChild(t);}
+    if(!editing&&est.length&&out.some((r,i)=>est[i]&&r.code&&est[i]!==r.code)){const t=document.createElement("div");t.className="hint";t.style.marginTop="6px";t.textContent="※ 그 사이 다른 사람이 먼저 등록해서 화면에 보이던 예상 번호와 확정 번호가 다릅니다. 위의 확정 번호를 사용하세요.";m.firstChild.appendChild(t);}
+  }catch(e){await unlock();let rb="";if(wrote.length&&!done){let bad=0;for(const id of wrote){try{await delRow(id);}catch(x){bad++;}}rb=bad?"\n(이미 저장된 "+wrote.length+"줄 중 "+bad+"줄을 되돌리지 못했습니다. 발주리스트에서 확인해 주세요.)":"\n(그 사이 저장된 "+wrote.length+"줄은 되돌렸습니다.)";wrote=[];}msg(m,"err",(e.message||String(e))+rb);$("#submit").disabled=false;$("#submit").textContent=editing?"수정본 저장":"등록하고 채번받기";}
+  busy=false;
+}
+function resetForm(){done=false;pending=[];renderThumbs();$("#dropMsg").textContent="이미지(JPG·PNG)와 PDF를 올릴 수 있습니다. 용량을 줄여 저장하고 발주서에 이미지로 표시됩니다.";["#f-cust","#f-due","#f-orderer","#f-mgr","#f-tel","#f-note"].forEach(s=>$(s).value="");$("#f-asap").checked=false;$("#f-due").disabled=false;fillLists();$("#lines").innerHTML="";nLines=0;uid=0;addLine();addLine();$("#f-date").valueAsDate=new Date();$("#submit").disabled=false;$("#submit").textContent="등록하고 채번받기";msg($("#newMsg"),"","");preview();}
+
+/* ---------- list ---------- */
+const orderKey=r=>r.year+"|"+r.no;
+function sorted(){return ROWS.slice().sort((a,b)=>(b.year-a.year)||String(b.no).localeCompare(String(a.no))||(a.line-b.line));}
+const stLabel=s=>s==="정상"?"기존":s;
+const famOf=r=>r.year+"|"+String(r.no).split("-").slice(0,2).join("-");
+let OPEN={};
+function renderList(){
+  const om=[...new Set(ROWS.map(r=>r.year+"-"+String(r.no).slice(0,2)))].sort().reverse();
+  const sm=[...new Set(ROWS.map(r=>r.ship).filter(Boolean))].sort().reverse();
+  const fo=$("#fmo"),fd=$("#fmd"),co=fo.value,cd=fd.value;
+  fo.innerHTML='<option value="">발주월 전체</option>'+om.map(x=>`<option value="${esc(x)}" ${x===co?"selected":""}>발주월 ${esc(x)}</option>`).join("");
+  fd.innerHTML='<option value="">출고월 전체</option>'+sm.map(x=>`<option value="${esc(x)}" ${x===cd?"selected":""}>출고월 ${esc(x)}</option>`).join("");
+  const q=$("#q").value.trim().toUpperCase(),fs="";
+  const mOk=r=>(!co||r.year+"-"+String(r.no).slice(0,2)===co)&&(!cd||r.ship===cd);
+  const fio=$("#fio").value;const all=sorted().filter(r=>mOk(r)&&ioOk(r,fio)&&(!fs||r.status===fs)&&(!q||[r.no,r.cust,r.model,r.code,r.cancelled,r.orderer,r.mgr].join(" ").toUpperCase().includes(q)));
+  const hasPrev={};ROWS.forEach(r=>{if(r.status==="수정전")hasPrev[famOf(r)]=true;});
+  const showAllPrev=fs==="수정전";
+  const list=all.filter(r=>r.status!=="수정전"||showAllPrev||OPEN[famOf(r)]);
+  $("#count").textContent=all.filter(r=>r.status!=="수정전").length+"줄 표시 · 전체 "+ROWS.filter(r=>r.status!=="수정전").length+"줄 · 발주번호를 누르면 발주서 보기(수정·삭제), ▼를 누르면 수정전 내역이 보입니다";
+  let prev="";
+  $("#tb").innerHTML=list.length?list.map(r=>{const g=orderKey(r)!==prev;prev=orderKey(r);const pv=r.status==="수정전";const cx=r.status==="취소";const fam=famOf(r);
+    const tg=g&&!pv&&hasPrev[fam]?`<button class="tog" data-tog="${esc(fam)}" title="수정전 내역 보기">${OPEN[fam]?"▲":"▼"}</button>`:"";
+    const noCell=g?`<button class="nolink${pv?" pvno":""}" data-view="${esc(orderKey(r))}" title="눌러서 발주서 보기">${esc(r.no)}</button>`+tg:"";
+    return `<tr class="${cx?"cx":""} ${pv?"pv":""} ${g?"grp":""}"><td class="nw">${noCell}</td><td class="nw">${g?esc(r.date):""}</td><td class="nw cu" title="${esc(r.cust)}">${g?esc(r.cust):""}</td><td class="nw ob" title="${esc([r.orderer,r.mgr].filter(Boolean).join(" · "))}">${g?esc(ordName(r)):""}</td><td class="nw">${esc(r.model)}</td><td class="nw">${esc(r.qty)}</td><td class="code">${esc(r.code||(cx&&r.cancelled?"("+r.cancelled+")":""))}</td><td class="nw">${esc(r.due)}</td><td class="nw">${esc(r.body)}</td><td class="st nw">${esc(stLabel(r.status))}</td><td class="ml">${g?(pv||cx?(r.mailed?"✓":""):`<input type="checkbox" class="mailck" data-mail="${esc(orderKey(r))}" ${r.mailed?"checked":""} title="발주서를 보낸 뒤 체크">`):""}</td>${ioCells(r)}</tr>`;}).join(""):`<tr><td colspan="14"><div class="empty">조건에 맞는 발주가 없습니다.</div></td></tr>`;
+}
+$("#tb").addEventListener("change",async e=>{const el=e.target.closest("[data-min]");if(!el)return;el.disabled=true;try{await patchRow(el.dataset.min,{[el.dataset.f||"manualIn"]:el.value});}catch(err){alertMsg("입고일 저장 실패: "+(err.code||err.message||""));}el.disabled=false;});
+$("#tb").addEventListener("click",async e=>{
+  const tg=e.target.closest("[data-tog]");if(tg){const f=tg.dataset.tog;OPEN[f]=!OPEN[f];renderList();return;}
+  const mc=e.target.closest("[data-mail]");if(mc){const k=mc.dataset.mail,on=mc.checked;mc.disabled=true;const at=new Date().toISOString().slice(0,16).replace("T"," ");try{for(const r of ROWS.filter(r=>orderKey(r)===k&&r.status!=="수정전"))await patchRow(r.id,{mailed:on,mailedAt:on?at:""});}catch(err){mc.checked=!on;alertMsg("메일 체크 저장 실패: "+(err.code||err.message||""));}mc.disabled=false;return;}
+  const vw=e.target.closest("[data-view]");if(vw){openView(vw.dataset.view);return;}
+});
+function csv(){const H=["발주번호","발주일","납품처","발주자","담당자","납품요청일","출고월","모델명","수량","사용몸체","채번코드","상태","취소된 채번","특주진행여부","간냉/직냉","몸체규격","상판변경여부","몸체특이사항","상판규격","상판특이사항","참고사항","비고","메일발송","입고일","출고일","출고업체","출고업체 다름"];
+  const K=["no","date","cust","orderer","mgr","due","ship","model","qty","body","code","status","cancelled","special","cool","bodySize","topChange","bodyNote","topSize","topNote","note","memo","mailed","inDate","outDate","outTo","wrongTo"];
+  const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';return "﻿"+[H.map(q).join(",")].concat(sorted().reverse().filter(r=>r.status!=="수정전").map(r=>K.map(k=>q(k==="status"?stLabel(r[k]):k==="mailed"?(r.mailed?"O":""):k==="inDate"?(r.status==="채번제외"?(r.manualIn||""):ioOf(r).inTxt):k==="outDate"?(r.status==="채번제외"?(r.manualOut||""):ioOf(r).outTxt):k==="outTo"?(ioOf(r).tos||[]).join(", "):k==="wrongTo"?((ioOf(r).wrong||[]).length?"O":""):r[k])).join(","))).join("\r\n");}
+async function save(name,data){try{const d=await window.claude?.use?.("downloads");if(d){await d.save({filename:name,data});return;}}catch(e){if(e&&e.code&&e.code!=="unavailable")return;}
+  const a=document.createElement("a");a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:name.endsWith(".csv")?"text/csv":"text/html"}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1000);}
+
+/* ---------- printable order form ---------- */
+function paperHTML(k,dw,edit,pdf){const ls=ROWS.filter(r=>orderKey(r)===k).sort((a,b)=>a.line-b.line);if(!ls.length)return'<div class="empty">발주번호를 고르세요.</div>';const h=ls[0];const n=Math.max(5,ls.length);
+  const L=i=>ls[i]||{};const cxn=ls.filter(r=>r.status==="취소").length;
+  return `<div class="paper"><h2>프레쉬타운 상판변경 발주 의뢰</h2>${cxn?`<div class="cxnote">${cxn===ls.length?"※ 삭제(취소)된 발주서입니다":"※ 취소된 줄 "+cxn+"개 포함"}</div>`:""}
+  <table class="pt"><tr><th>발주번호</th><td colspan="3"><b>${esc(h.no)}</b></td></tr><tr><th>수 신</th><td>㈜프레쉬타운</td><th>발 주 자</th><td>${esc(h.orderer)}</td></tr><tr><th>발 주 일</th><td>${esc(h.date)}</td><th>납품요청일</th><td>${esc(h.due)}</td></tr><tr><th>납 품 처</th><td colspan="3">${esc(h.cust)}</td></tr>${pdf?"":`<tr><th>담 당 자</th><td>${esc(h.mgr)}</td><th>연 락 처</th><td>${esc(h.tel)}</td></tr>`}</table>
+  <table class="pt"><tr><th>NO</th><th>모델명</th><th>채번코드</th><th>수량</th><th>사용몸체</th><th>특주진행여부</th><th>간냉/직냉</th><th>몸체 규격</th></tr>${Array.from({length:n},(_,i)=>{const r=L(i);return `<tr><td>${i+1}</td><td>${esc(r.model)}</td><td class="code"><b>${esc(r.status==="취소"?"취소":r.code)}</b></td><td>${esc(r.qty)}</td><td>${esc(r.body)}</td><td>${esc(r.special)}</td><td>${esc(r.cool)}</td><td>${esc(r.bodySize)}</td></tr>`;}).join("")}</table>
+  <table class="pt"><tr><th>NO</th><th>상판변경여부</th><th>몸체 특이사항</th><th>상판 규격(WxD)</th><th>상판 특이사항</th></tr>${Array.from({length:n},(_,i)=>{const r=L(i);return `<tr><td>${i+1}</td><td>${esc(r.topChange)}</td><td>${esc(r.bodyNote)}</td><td>${esc(r.topSize)}</td><td>${esc(r.topNote)}</td></tr>`;}).join("")}</table>
+  ${(dw||[]).map((d,i)=>`<div class="dwg"><div class="cap"><span>도면 ${i+1}${d.name?" · "+esc(d.name):""}</span>${edit?`<button class="btn sm red no-print" data-dd="${esc(d.id)}">삭제</button>`:""}</div><img alt="도면 ${i+1}" src="${String(d.data).startsWith("data:image/")?d.data:""}"></div>`).join("")}
+  <table class="pt"><tr><th style="text-align:left">※ 참고사항</th></tr><tr><td style="text-align:left;white-space:pre-wrap;height:90px;vertical-align:top">${esc(h.note)}</td></tr></table></div>`;}
+let picked="";
+async function renderForm(){const ks=[...new Map(sorted().map(r=>[orderKey(r),r])).values()];if(!picked&&ks.length)picked=orderKey(ks[0]);
+  $("#pick").innerHTML=ks.map(r=>`<option value="${esc(orderKey(r))}" ${orderKey(r)===picked?"selected":""}>${esc(r.no)} · ${esc(r.cust)} · ${esc(r.date)}</option>`).join("");const k=picked;$("#paper").innerHTML=paperHTML(k,DW[k]||[],true)+(ROWS.some(r=>orderKey(r)===k)?`<div class="drop no-print" id="drop2" tabindex="0"><div class="dh"><b>이 발주에 도면 추가</b><span class="hint">클릭 후 Ctrl+V 붙여넣기, 끌어다 놓기, 또는</span><label class="btn sm">파일 선택<input type="file" id="file2" accept="image/*,.pdf,application/pdf" multiple hidden></label></div><div class="hint" id="dropMsg2"></div></div>`:"");
+  bindDrop($("#drop2"),$("#file2"),async ds=>{for(const d of ds){try{await addDrawing(k,d);}catch(e){$("#dropMsg2").textContent="저장 실패: "+(e.code||e.message||"");}}DW[k]=null;loadDW(k);});
+  if(DW[k]===undefined)loadDW(k);}
+async function loadDW(k){DW[k]=DW[k]||[];try{DW[k]=await getDrawings(k);}catch(e){DW[k]=[];}if(picked===k&&!$("#v-form").hidden)renderForm();}
+function showForm(k){picked=k;view("form");}
+function standalone(k){const dw=DW[k]||[];const css=[...document.querySelectorAll("style")].map(s=>s.textContent).join("\n");const h=ROWS.find(r=>orderKey(r)===k)||{};
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(h.no)} 발주서</title><style>${css}\n:root{color-scheme:light}body{padding:24px;max-width:1000px;margin:0 auto}@page{size:A4;margin:14mm}.no-print{display:none}</style></head><body>${paperHTML(k,dw,false)}</body></html>`;}
+
+/* ---------- drawings: compress, PDF to images, store ---------- */
+let pending=[];const DW={};
+const LSD={get(){try{return JSON.parse(localStorage.getItem("chaebeon-dwg-2612")||"{}");}catch(e){return {};}},put(o){localStorage.setItem("chaebeon-dwg-2612",JSON.stringify(o));}};
+async function getDrawings(k){if(mode==="db"){const s=await retry(()=>db.collection("drawings").where("key","==",k).get());return s.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>(a.at||"").localeCompare(b.at||""));}return (LSD.get()[k]||[]);}
+async function addDrawing(k,d){const id=k.replace("|","-")+"-d"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);const doc={key:k,name:d.name||"",data:d.data,at:new Date().toISOString()};
+  if(mode==="db"){await retry(()=>db.doc("drawings/"+id).set(doc));}else{const o=LSD.get();(o[k]=o[k]||[]).push(Object.assign({id},doc));try{LSD.put(o);}catch(e){throw new Error("이 브라우저 저장 공간이 부족합니다");}}}
+async function delDrawing(k,id){if(mode==="db")await retry(()=>db.doc("drawings/"+id).delete());else{const o=LSD.get();o[k]=(o[k]||[]).filter(x=>x.id!==id);LSD.put(o);}}
+const MAXLEN=230000;
+function squeeze(src,w,h){let s=Math.min(1,1800/Math.max(w,h)),q=.8,out="";
+  for(let t=0;t<10;t++){const c=document.createElement("canvas");c.width=Math.round(w*s);c.height=Math.round(h*s);const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0,c.width,c.height);out=c.toDataURL("image/jpeg",q);if(out.length<=MAXLEN)return out;if(q>.5)q-=.15;else s*=.8;}
+  return out;}
+function loadImg(file){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{ok(i);};i.onerror=()=>no(new Error("이미지를 읽을 수 없습니다"));i.src=u;});}
+function loadScript(u){return new Promise((ok,no)=>{const e=document.createElement("script");e.src=u;e.onload=ok;e.onerror=()=>no(new Error("PDF 도구를 불러오지 못했습니다"));document.head.appendChild(e);});}
+let pdfReady=null;
+function pdfLib(){if(!pdfReady){const B="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";pdfReady=loadScript(B+"pdf.min.js").then(()=>loadScript(B+"pdf.worker.min.js")).then(()=>{window.pdfjsLib.GlobalWorkerOptions.workerSrc=B+"pdf.worker.min.js";return window.pdfjsLib;});pdfReady.catch(()=>pdfReady=null);}return pdfReady;}
+async function intake(files,note){const outs=[];
+  for(const f of files){try{
+    if(f.type==="application/pdf"||/\.pdf$/i.test(f.name||"")){note("PDF 변환 중… "+f.name);const L=await pdfLib();const pdf=await L.getDocument({data:await f.arrayBuffer()}).promise;const n=Math.min(pdf.numPages,6);
+      for(let p=1;p<=n;p++){const pg=await pdf.getPage(p);const v0=pg.getViewport({scale:1});const v=pg.getViewport({scale:Math.min(3,2000/Math.max(v0.width,v0.height))});const c=document.createElement("canvas");c.width=v.width;c.height=v.height;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,viewport:v}).promise;outs.push({name:f.name+(pdf.numPages>1?" p"+p:""),data:squeeze(c,c.width,c.height)});}
+      if(pdf.numPages>6)note("PDF는 앞 6쪽까지만 올립니다");}
+    else if((f.type||"").startsWith("image/")){const i=await loadImg(f);outs.push({name:f.name||"붙여넣은 이미지",data:squeeze(i,i.naturalWidth,i.naturalHeight)});}
+  }catch(e){note((f.name||"파일")+": "+(e.message||e));await sleep(1500);}}
+  return outs;}
+function bindDrop(zone,input,cb){if(!zone)return;const note=t=>{const m=zone.querySelector(".hint:last-child");if(m)m.textContent=t;};
+  const run=async fs=>{fs=[...fs].filter(Boolean);if(!fs.length)return;try{note("처리 중…");const ds=await intake(fs,note);await cb(ds);note(ds.length?"도면 "+ds.length+"장 추가됨":"이미지나 PDF 파일만 올릴 수 있습니다");}catch(e){note("실패: "+(e.message||e));}};
+  input.onchange=()=>{run(input.files);input.value="";};
+  zone.addEventListener("paste",e=>{const fs=[...(e.clipboardData?.files||[])];if(fs.length){e.preventDefault();run(fs);}});
+  zone.addEventListener("dragover",e=>{e.preventDefault();zone.classList.add("over");});zone.addEventListener("dragleave",()=>zone.classList.remove("over"));
+  zone.addEventListener("drop",e=>{e.preventDefault();zone.classList.remove("over");run(e.dataTransfer.files);});return run;}
+function renderThumbs(){$("#thumbs").innerHTML=pending.map((d,i)=>`<div class="thumb"><img alt="" src="${d.data}"><span>${esc(d.name)}</span><button data-rm="${i}" title="빼기">×</button></div>`).join("");}
+$("#thumbs").addEventListener("click",e=>{const b=e.target.closest("[data-rm]");if(!b)return;pending.splice(+b.dataset.rm,1);renderThumbs();});
+const runMain=bindDrop($("#drop"),$("#file"),async ds=>{if(done)resetForm();pending.push(...ds);renderThumbs();});
+document.addEventListener("paste",e=>{if($("#v-new").hidden)return;const t=e.target;if(t.closest&&t.closest(".drop"))return;const fs=[...(e.clipboardData?.files||[])].filter(f=>(f.type||"").startsWith("image/")||f.type==="application/pdf");if(!fs.length)return;e.preventDefault();runMain(fs);});
+$("#paper").addEventListener("click",async e=>{const b=e.target.closest("[data-dd]");if(!b)return;if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent="정말 삭제";return;}b.disabled=true;try{await delDrawing(picked,b.dataset.dd);}catch(err){}DW[picked]=null;loadDW(picked);});
+$("#lines").addEventListener("click",e=>{const b=e.target.closest("[data-del]");if(!b||done)return;const ls=document.querySelectorAll(".line");if(ls.length<=1){ls[0].querySelectorAll("input").forEach(i=>{if(i.type==="checkbox")i.checked=false;else i.value=i.dataset.k==="qty"?"1":"";});}else b.closest(".line").remove();
+  document.querySelectorAll(".line").forEach((el,i)=>el.querySelector(".ln").firstChild.nodeValue=String(i+1));nLines=document.querySelectorAll(".line").length;preview();});
+
+/* ---------- edit an existing order (opens in its own window) ---------- */
+let editing=null;
+async function openEdit(k){const ls=ROWS.filter(r=>orderKey(r)===k&&r.status!=="취소"&&r.status!=="수정전").sort((a,b)=>a.line-b.line);
+  if(!ls.length){alertMsg("이 발주는 수정할 수 있는 줄이 없습니다 (취소 또는 이미 수정됨).");return;}
+  resetForm();const h=ls[0];editing={key:k,no:h.no,year:h.year,date:h.date};
+  $("#f-date").value=/^\d{4}-\d{2}-\d{2}$/.test(h.date)?h.date:"";$("#f-cust").value=h.cust||"";$("#f-orderer").value=h.orderer||"";$("#f-mgr").value=h.mgr||"";$("#f-tel").value=h.tel||"";$("#f-note").value=h.note||"";
+  if(/^\d{4}-\d{2}-\d{2}$/.test(h.due||""))$("#f-due").value=h.due;
+  $("#lines").innerHTML="";nLines=0;uid=0;
+  ls.forEach(r=>{addLine();const el=$("#lines").lastElementChild;el.dataset.src=r.line;LF.forEach(([key])=>{const f=el.querySelector(`[data-k="${key}"]`);if(f&&r[key]!=null)f.value=r[key];});el.querySelector('[data-k="exclude"]').checked=r.status==="채번제외";});
+  try{pending=(await getDrawings(k)).map(d=>({name:d.name,data:d.data}));}catch(e){pending=[];}renderThumbs();
+  $("#edtitle").textContent="발주 "+h.no+" 수정 · "+(h.cust||"");$("#submit").textContent="수정본 저장";
+  $("#edbody").appendChild($("#v-new"));$("#v-new").hidden=false;try{$("#edlg").showModal();}catch(e){$("#edlg").setAttribute("open","");}preview();}
+function closeEdit(){if(!editing&&!$("#edlg").open)return;editing=null;try{$("#edlg").close();}catch(e){$("#edlg").removeAttribute("open");}
+  const v=$("#v-new");$("#v-list").before(v);resetForm();v.hidden=$("#t-new").getAttribute("aria-selected")!=="true";}
+$("#edclose").onclick=closeEdit;$("#edlg").addEventListener("cancel",e=>{e.preventDefault();closeEdit();});
+function alertMsg(t){msg($("#listMsg"),"err",t);}
+/* ---------- view an order (big window): PDF / 수정 / 삭제 ---------- */
+let viewing=null;
+async function openView(k){viewing=k;const ls=ROWS.filter(r=>orderKey(r)===k);if(!ls.length)return;const h=ls[0];
+  const live=ls.filter(r=>r.status!=="취소"&&r.status!=="수정전");const st=live.length?"":(ls.some(r=>r.status==="수정전")?"수정전":"취소");
+  $("#vtitle").textContent="발주서 "+h.no+" · "+(h.cust||"");
+  const draw=()=>{$("#vbody").innerHTML=paperHTML(k,DW[k]||[],false);};draw();
+  const f=$("#vfoot");
+  f.innerHTML=(st?`<span class="hint">${st==="취소"?"삭제(취소)된 발주서입니다. 내용만 볼 수 있습니다.":"수정 전 발주서입니다. 내용만 볼 수 있습니다."}</span>`:`<span class="hint" id="vmsg"></span>`)
+    +(st==="수정전"?"":`<button class="btn sm" id="vpdf">발주서 PDF 저장</button>`)+(st?"":`<button class="btn sm red" id="vdel">삭제</button><button class="btn pri" id="vedit">수정</button>`);
+  if($("#vpdf"))$("#vpdf").onclick=async()=>{const b=$("#vpdf");b.disabled=true;b.textContent="PDF 만드는 중…";try{const blob=await makePdf(k);await save(h.no+"_프레쉬타운 주문형 발주서_"+String(h.cust||"").replace(/[\\/:*?"<>|]/g,"")+".pdf",blob);b.textContent="발주서 PDF 저장";}catch(e){b.textContent="PDF 실패: "+(e.message||e);}b.disabled=false;};
+  if(!st){$("#vedit").onclick=()=>{closeView();openEdit(k);};
+    $("#vdel").onclick=()=>{const b=$("#vdel");if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="삭제 확정 (다시 누르기)";$("#vmsg").textContent="삭제하면 발주번호는 남고 리스트에 '취소'로 표시됩니다. 삭제된 채번코드는 다시 쓰지 않습니다.";return;}
+      b.disabled=true;b.textContent="삭제 중…";const at=new Date().toISOString().slice(0,16).replace("T"," ");
+      (async()=>{try{for(const r of live)await patchRow(r.id,{status:"취소",cancelled:r.code||"",code:"",memo:((r.memo?r.memo+" / ":"")+"삭제(취소) "+at)});
+        if(mode==="db")await new Promise(r=>setTimeout(r,400));openView(k);renderAll();}catch(err){b.disabled=false;b.textContent="삭제 실패: "+(err.code||err.message||"");}})();};}
+  try{$("#vdlg").open||$("#vdlg").showModal();}catch(e){$("#vdlg").setAttribute("open","");}
+  if(DW[k]===undefined||DW[k]===null){try{DW[k]=await getDrawings(k);}catch(e){DW[k]=[];}if(viewing===k)draw();}}
+function closeView(){viewing=null;try{$("#vdlg").close();}catch(e){$("#vdlg").removeAttribute("open");}}
+$("#vclose").onclick=closeView;$("#vdlg").addEventListener("close",()=>{viewing=null;});
+
+
+
+/* ---------- admin: 품번 / 시리얼번호 / 사용몸체 ---------- */
+let aEdit=null;
+async function saveModel(id,b){if(mode==="db"){await retry(()=>db.doc("models/"+id).set(b));}else{const i=MODELS.findIndex(x=>x.id===id);const r=Object.assign({id},b);if(i>=0)MODELS[i]=r;else MODELS.push(r);LSM.put(MODELS);renderAll();}}
+async function delModel(id){if(mode==="db"){await retry(()=>db.doc("models/"+id).delete());}else{MODELS=MODELS.filter(x=>x.id!==id);LSM.put(MODELS);renderAll();}}
+function readModel(pre){const m=$(pre+"model").value.trim().toUpperCase(),sr=$(pre+"serial").value.trim().toUpperCase(),b=$(pre+"body").value.trim().toUpperCase();
+  if(!m||!sr)return{err:"품번과 시리얼번호는 꼭 입력하세요."};if(!/^[0-9A-Z]{4}$/.test(sr))return{err:"시리얼번호는 영문/숫자 4자리입니다 (예: FS24)."};return{model:m,serial:sr,body:b};}
+function renderResv(){const c=$("#r-count");if(!c)return;c.textContent=RESV.length+"개";const L=$("#r-list");if(L.hidden)return;
+  L.innerHTML='<div class="scroll" style="max-height:260px"><table><thead><tr><th>채번코드</th><th>옛 발주</th><th></th></tr></thead><tbody>'+RESV.map((x,i)=>`<tr><td class="code">${esc(x.code)}</td><td>${esc([x.no,x.cust].filter(Boolean).join(" "))}</td><td><button class="btn sm" data-rdel="${i}">삭제</button></td></tr>`).join("")+'</tbody></table></div>';}
+async function saveResv(list){if(mode==="db")await retry(()=>db.doc("meta/reserved").set({codes:list,at:new Date().toISOString()}));else LSR.put(list);RESV=list;renderResv();}
+$("#r-tog").onclick=()=>{const L=$("#r-list");L.hidden=!L.hidden;$("#r-tog").textContent=L.hidden?"목록 보기":"목록 닫기";renderResv();};
+$("#r-add").onclick=async()=>{const m=$("#r-msg");const code=$("#r-code").value.trim().toUpperCase();if(!parseCode(code,1)){msg(m,"err","채번코드 형식이 아닙니다 (14자리, 범위는 ~숫자).");return;}
+  if(RESV.some(x=>x.code===code)){msg(m,"err","이미 있는 번호입니다.");return;}
+  try{await saveResv(RESV.concat([{code,no:$("#r-memo").value.trim(),cust:""}]));$("#r-code").value="";$("#r-memo").value="";msg(m,"ok","추가했습니다.");}catch(e){msg(m,"err","저장 실패: "+(e.code||e.message||""));}};
+$("#r-list").addEventListener("click",async e=>{const b=e.target.closest("[data-rdel]");if(!b)return;const i=+b.dataset.rdel;const x=RESV[i];if(!x)return;
+  if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="삭제 확정";return;}
+  try{await saveResv(RESV.filter((_,j)=>j!==i));msg($("#r-msg"),"ok",x.code+" 삭제했습니다.");}catch(err){msg($("#r-msg"),"err","저장 실패: "+(err.code||err.message||""));}});
+function renderAdmin(){renderResv();$("#ioLast").textContent=[IOMETA.inAt?"입고 "+IOMETA.inAt+" ("+(IOMETA.inFile||"")+")":"",IOMETA.outAt?"출고 "+IOMETA.outAt+" ("+(IOMETA.outFile||"")+")":""].filter(Boolean).join(" · ")||"아직 올린 파일이 없습니다.";const q=$("#aq").value.trim().toUpperCase();
+  const list=MODELS.slice().sort((a,b)=>String(a.model).localeCompare(String(b.model))||String(a.body).localeCompare(String(b.body))).filter(x=>!q||[x.model,x.serial,x.body].join(" ").toUpperCase().includes(q));
+  $("#acount").textContent=list.length+"개 표시 · 전체 "+MODELS.length+"개";
+  $("#atb").innerHTML=list.map(x=>aEdit===x.id
+    ?`<tr><td><input id="e-model" class="up" value="${esc(x.model)}"></td><td><input id="e-serial" class="up" maxlength="6" value="${esc(x.serial)}"></td><td><input id="e-body" class="up" value="${esc(x.body)}"></td><td class="nw"><button class="btn sm pri" data-asave="${esc(x.id)}">저장</button> <button class="btn sm" data-acancel="1">취소</button></td></tr>`
+    :`<tr><td class="nw">${esc(x.model)}</td><td class="code nw">${esc(x.serial)}</td><td class="nw">${esc(x.body)}</td><td class="nw"><button class="btn sm" data-aedit="${esc(x.id)}">수정</button> <button class="btn sm red" data-adel="${esc(x.id)}">삭제</button></td></tr>`).join("")||`<tr><td colspan="4"><div class="empty">목록이 없습니다.</div></td></tr>`;}
+$("#aq").addEventListener("input",renderAdmin);
+["#a-model","#a-serial","#a-body"].forEach(x=>$(x).addEventListener("input",()=>{$("#a-add").dataset.ok="";$("#a-add").textContent="추가";}));
+$("#a-add").onclick=async()=>{const r=readModel("#a-");const m=$("#admMsg");if(r.err){msg(m,"err",r.err);return;}
+  if(MODELS.some(x=>normM(x.model)===r.model&&String(x.body||"").toUpperCase()===r.body)){msg(m,"err","중복: 같은 품번·사용몸체가 이미 있습니다. 목록에서 수정하세요.");return;}
+  const dup=MODELS.filter(x=>normM(x.model)===normM(r.model));const key=r.model+"|"+r.serial+"|"+r.body;
+  if(dup.length&&$("#a-add").dataset.ok!==key){$("#a-add").dataset.ok=key;$("#a-add").textContent="그래도 추가";
+    msg(m,"err","중복 알림: 품번 "+r.model+"은(는) 이미 "+dup.length+"개 등록되어 있습니다.\n"+dup.map(x=>"· "+x.model+" / 시리얼 "+x.serial+(x.body?" / 몸체 "+x.body:"")).join("\n")+"\n같은 모델에 몸체를 하나 더 붙이는 경우에만 '그래도 추가'를 누르세요. 아니면 목록에서 기존 줄을 수정하세요.");$("#aq").value=r.model;renderAdmin();return;}
+  $("#a-add").dataset.ok="";$("#a-add").textContent="추가";
+  try{await saveModel("m"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),r);msg(m,"ok","추가했습니다: "+r.model+" · "+r.serial+(r.body?" · "+r.body:""));["#a-model","#a-serial","#a-body"].forEach(x=>$(x).value="");}catch(e){msg(m,"err","저장 실패: "+(e.code||e.message||""));}};
+$("#atb").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;const m=$("#admMsg");
+  if(b.dataset.aedit){aEdit=b.dataset.aedit;renderAdmin();return;}
+  if(b.dataset.acancel){aEdit=null;renderAdmin();return;}
+  if(b.dataset.asave){const r=readModel("#e-");if(r.err){msg(m,"err",r.err);return;}try{await saveModel(b.dataset.asave,r);aEdit=null;msg(m,"ok","수정했습니다: "+r.model);renderAdmin();}catch(err){msg(m,"err","저장 실패: "+(err.code||err.message||""));}return;}
+  if(b.dataset.adel){if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="삭제 확정";return;}try{await delModel(b.dataset.adel);msg(m,"ok","삭제했습니다.");}catch(err){msg(m,"err","삭제 실패: "+(err.code||err.message||""));}}});
+
+/* ---------- admin login (password hash kept in shared storage) ---------- */
+let ADMIN=true; /* 2026-12-14 JH 요청: 관리자 비밀번호 없음 */
+const isAdmin=()=>ADMIN;
+const LSA={get(){try{return JSON.parse(localStorage.getItem("chaebeon-adminpw")||"null");}catch(e){return null;}},put(v){try{localStorage.setItem("chaebeon-adminpw",JSON.stringify(v));}catch(e){}}};
+async function sha(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");}
+async function getPw(){if(mode==="db"){const s=await retry(()=>db.doc("meta/admin").get());return s.exists?s.data():null;}return LSA.get();}
+async function putPw(v){if(mode==="db")await retry(()=>db.doc("meta/admin").set(v));else LSA.put(v);}
+let lgMode="login";
+async function showLogin(){$("#admBody").hidden=true;$("#admLogin").hidden=false;msg($("#lgMsg"),"","");$("#lgPw").value="";$("#lgPw2").value="";
+  let pw=null;try{pw=await getPw();}catch(e){}
+  if(pw&&pw.hash){lgMode="login";$("#lgTitle").textContent="관리자 로그인";$("#lgHint").textContent="담당자 비밀번호를 입력하세요.";$("#lgPw2").hidden=true;$("#lgBtn").textContent="로그인";$("#lgBtn").disabled=false;return;}
+  let owner=mode!=="db";try{if(mode==="db"&&user)owner=!!(await user.isOwner());}catch(e){}
+  lgMode="setup";$("#lgTitle").textContent="관리자 비밀번호 만들기";$("#lgPw2").hidden=false;$("#lgBtn").textContent="비밀번호 설정";
+  if(owner){$("#lgHint").textContent="아직 관리자 비밀번호가 없습니다. 담당자끼리 쓸 비밀번호를 정해 주세요 (6자 이상).";$("#lgBtn").disabled=false;}
+  else{$("#lgHint").textContent="아직 관리자 비밀번호가 없습니다. 이 페이지 소유자가 먼저 비밀번호를 만들어야 합니다.";$("#lgBtn").disabled=true;}}
+function enterAdmin(){ADMIN=true;try{sessionStorage.setItem("chaebeon-admin","1");}catch(e){}$("#admLogin").hidden=true;$("#admBody").hidden=false;renderAdmin();}
+$("#lgBtn").onclick=async()=>{const p=$("#lgPw").value,m=$("#lgMsg");
+  try{if(lgMode==="setup"||lgMode==="change"){if(p.length<6){msg(m,"err","비밀번호는 6자 이상으로 정해 주세요.");return;}if(p!==$("#lgPw2").value){msg(m,"err","두 비밀번호가 다릅니다.");return;}
+      const salt=Math.random().toString(36).slice(2)+Date.now().toString(36);await putPw({salt,hash:await sha(salt+p),at:new Date().toISOString()});enterAdmin();msg($("#admMsg"),"ok",lgMode==="change"?"비밀번호를 바꿨습니다.":"비밀번호를 만들었습니다. 담당자에게만 알려 주세요.");return;}
+    const pw=await getPw();if(pw&&pw.hash===await sha(pw.salt+p)){enterAdmin();}else{msg(m,"err","비밀번호가 맞지 않습니다.");}}
+  catch(e){msg(m,"err","처리 실패: "+(e.code||e.message||""));}};
+$("#lgPw").addEventListener("keydown",e=>{if(e.key==="Enter"&&$("#lgPw2").hidden)$("#lgBtn").click();});
+$("#logout").onclick=()=>{ADMIN=false;try{sessionStorage.removeItem("chaebeon-admin");}catch(e){}showLogin();};
+$("#pwChange").onclick=()=>{$("#admBody").hidden=true;$("#admLogin").hidden=false;lgMode="change";$("#lgTitle").textContent="관리자 비밀번호 변경";$("#lgHint").textContent="새 비밀번호를 두 번 입력하세요 (6자 이상).";$("#lgPw").value="";$("#lgPw2").value="";$("#lgPw2").hidden=false;$("#lgBtn").textContent="변경";$("#lgBtn").disabled=false;msg($("#lgMsg"),"","");};
+
+/* ---------- 채번 검증 ---------- */
+function audit(){const YC=SET.years,live=ROWS.filter(r=>r.status!=="수정전"&&r.status!=="취소"),dead=ROWS.filter(r=>r.status==="취소");
+  const P=[];const add=(cat,txt)=>P.push([cat,txt]);const used={};let nCodes=0;
+  live.forEach(r=>{if(r.status==="채번제외"){return;}
+    if(!r.code){add("코드 없음",r.no+" "+r.model+" : 채번코드가 비어 있음");return;}
+    const p=parseCode(r.code,r.qty);if(!p){add("형식 오류",r.no+" "+r.model+" : "+r.code+" (14자리 형식 아님)");return;}nCodes++;
+    const cnt=p.end-p.start+1;if(cnt!==Math.max(+r.qty||1,1))add("수량 불일치",r.no+" "+r.model+" : 수량 "+r.qty+"인데 번호는 "+cnt+"개 ("+r.code+")");
+    const k=kindOf(r.model);if(!k)add("모델 미등록",r.no+" "+r.model+" : 관리자 목록에 없는 모델 ("+r.code+")");else if(r.code.slice(0,4).toUpperCase()!==k)add("시리얼 불일치",r.no+" "+r.model+" : 코드 앞자리 "+r.code.slice(0,4)+", 목록은 "+k);
+    if(r.code.slice(4,7)!==SET.fixed)add("고정값 오류",r.no+" "+r.model+" : "+r.code+" (A94 아님)");
+    const sm=r.ship&&/^\d{4}-\d{2}$/.test(r.ship)?{y:+r.ship.slice(0,4),m:+r.ship.slice(5)}:shipMonth(null,r.due,r.date);
+    if(sm){const exp=(YC[sm.y]||"?")+MC[sm.m-1];if(r.code.slice(7,9)!==exp)add("년월 불일치",r.no+" "+r.model+" : 출고월 "+sm.y+"-"+pad(sm.m,2)+"이면 "+exp+"인데 코드는 "+r.code.slice(7,9));}
+    for(let n=p.start;n<=p.end;n++){const key=p.prefix+pad(n,5);(used[key]=used[key]||[]).push(r.no);}});
+  Object.entries(used).forEach(([key,nos])=>{if(nos.length>1)add("중복",key+" : "+nos.join(", ")+" 에서 같이 사용");});
+  dead.forEach(r=>{const p=parseCode(r.cancelled,r.qty);if(!p)return;for(let n=p.start;n<=p.end;n++){const key=p.prefix+pad(n,5);if(used[key])add("삭제번호 재사용",key+" : 삭제된 "+r.no+"의 번호를 "+used[key].join(", ")+"에서 사용");}});
+  RESV.forEach(x=>{const p=parseCode(x.code,1);if(!p)return;for(let n=p.start;n<=p.end;n++){const key=p.prefix+pad(n,5);if(used[key])add("사용금지 번호 사용",key+" : 옛 발주 "+(x.no||"")+" 번호를 "+used[key].join(", ")+"에서 사용");}});
+  const byNo={};ROWS.forEach(r=>{const k=r.year+"|"+r.no;(byNo[k]=byNo[k]||new Set()).add(r.date+"|"+r.cust);});
+  Object.entries(byNo).forEach(([k,v])=>{if(v.size>1)add("발주번호 중복",k.split("|")[1]+" : 발주일/납품처가 다른 발주가 같은 번호 사용");});
+  ROWS.forEach(r=>{const t=toDate(r.date);if(t&&String(r.no).slice(0,2)!==pad(t.getMonth()+1,2))add("발주월 불일치",r.no+" : 발주일 "+r.date+"과 발주번호 월이 다름");});
+  live.forEach(r=>{const io=ioOf(r);if(io.has&&io.wrong.length)add("오출고 의심",r.no+" "+r.model+" "+r.code+" : 납품처 "+r.cust+" ↔ 출고업체 "+io.wrong.join(", "));});
+  const seen={};const P2=P.filter(([c,t])=>{const k=c+t;if(seen[k])return false;seen[k]=1;return true;});
+  const cats=["중복","삭제번호 재사용","사용금지 번호 사용","오출고 의심","시리얼 불일치","년월 불일치","수량 불일치","고정값 오류","형식 오류","코드 없음","모델 미등록","발주번호 중복","발주월 불일치"];
+  const at=new Date();const h=`<div class="audit"><h3>채번 검증 결과 · ${esc(at.toLocaleString("ko-KR"))}</h3><div>검사한 채번코드 ${nCodes}개 (수정전·취소·채번제외 제외) · ${P2.length?`<span class="ng">확인 필요 ${P2.length}건</span>`:`<span class="ok">문제 없음</span>`}</div>
+    <ul>${cats.map(c=>{const it=P2.filter(x=>x[0]===c);return `<li>${esc(c)} : ${it.length?`<span class="ng">${it.length}건</span><ul>${it.slice(0,30).map(x=>`<li>${esc(x[1])}</li>`).join("")}${it.length>30?`<li>… 외 ${it.length-30}건</li>`:""}</ul>`:`<span class="ok">0건</span>`}</li>`;}).join("")}</ul>
+    <div class="hint">검사 항목: 같은 번호가 두 번 쓰였는지, 삭제된 번호가 다시 쓰였는지, 앞 4자리가 관리자 목록의 시리얼과 같은지, 년·월 코드가 납품요청일(출고월)과 맞는지, 수량과 번호 개수가 같은지, 발주번호 월이 발주일과 맞는지, 출고업체가 발주서 납품처와 같은지.</div><button class="btn sm" id="auditClose" style="margin-top:8px">닫기</button></div>`;
+  $("#auditOut").innerHTML=h;$("#auditClose").onclick=()=>$("#auditOut").innerHTML="";return P2;}
+$("#audit").onclick=()=>audit();
+
+
+function ordName(r){const o=String(r.orderer||"").trim();if(o){const i=o.lastIndexOf("-");return i>=0?o.slice(i+1).trim():o;}return String(r.mgr||"").trim();}
+function shortCo(t){return String(t||"").replace(/㈜|\(주\)|\(유\)|주식회사|유한회사/g,"").replace(/\([^()]*\)\s*$/,"").trim();}
+function custKey(t){return String(t||"").toUpperCase().replace(/㈜|\(주\)|\(유\)|주식회사|유한회사|\(.*?\)|사업자받기/g,"").replace(/서브웨이/g,"써브웨이").replace(/[^0-9A-Z가-힣]/g,"").replace(/및/g,"");}
+function bigr(t){const a=[];for(let i=0;i<t.length-1;i++)a.push(t.slice(i,i+2));return a;}
+function sameCust(erp,ours){const a=custKey(erp),b=custKey(ours);if(!a||!b)return true;if(a.includes(b)||b.includes(a))return true;
+  const ca=a.replace(/^써브웨이/,""),cb=b.replace(/^써브웨이/,"");if(ca&&cb&&(ca.includes(cb)||cb.includes(ca)))return true;
+  const A=bigr(ca),B=bigr(cb);if(!A.length||!B.length)return false;let c=0;const pool=B.slice();A.forEach(x=>{const i=pool.indexOf(x);if(i>=0){c++;pool.splice(i,1);}});return 2*c/(A.length+B.length)>=0.5;}
+/* ---------- 입고일 / 출고일 (serial → date from uploaded ERP lists) ---------- */
+function unitsOf(r){const p=parseCode(r.code,r.qty);if(!p)return[];const u=[];for(let n=p.start;n<=p.end;n++)u.push(p.prefix+pad(n,5));return u;}
+function ioOf(r){const u=unitsOf(r);if(!u.length)return{has:false,inN:0,outN:0,n:0,inTxt:"",outTxt:""};
+  const ins=u.map(x=>IO[x]&&IO[x].in||""),outs=u.map(x=>IO[x]&&IO[x].out||"");const rin=u.some(x=>IO[x]&&IO[x].inNote),rout=u.some(x=>IO[x]&&IO[x].outNote);
+  const inN=ins.filter(Boolean).length,outN=outs.filter(Boolean).length,n=u.length;const tos=uniq(u.map(x=>IO[x]&&IO[x].out&&IO[x].outTo||""));
+  const txt=(a,k)=>{const f=a.filter(Boolean).sort();if(!f.length)return"";const last=f[f.length-1];return k===n?last:k+"/"+n+" "+last;};
+  return{has:true,n,inN,outN,inTxt:txt(ins,inN),outTxt:txt(outs,outN),rin,rout,tos,wrong:tos.filter(t=>!sameCust(t,r.cust))};}
+const todayStr=()=>{const t=new Date();return t.getFullYear()+"-"+pad(t.getMonth()+1,2)+"-"+pad(t.getDate(),2);};
+function isLate(r,io){return io.has&&io.outN<io.n&&/^\d{4}-\d{2}-\d{2}$/.test(r.due||"")&&r.due<todayStr();}
+function ioOk(r,f){if(!f)return true;if(r.status==="수정전"||r.status==="취소")return false;const io=ioOf(r);if(!io.has)return false;
+  if(f==="noin")return io.inN<io.n;if(f==="inonly")return io.inN>0&&io.outN<io.n;if(f==="noout")return io.outN<io.n;if(f==="out")return io.outN===io.n;if(f==="wrong")return io.wrong.length>0;if(f==="late")return isLate(r,io);return true;}
+function ioCells(r){if(r.status==="수정전"||r.status==="취소"){return `<td class="io"></td><td class="io"></td><td class="io"></td>`;}if(r.status==="채번제외")return `<td class="io"><input type="date" class="mindate" data-min="${esc(r.id)}" data-f="manualIn" value="${esc(r.manualIn||"")}" title="채번제외 줄은 입고일을 직접 입력"></td><td class="io"><input type="date" class="mindate" data-min="${esc(r.id)}" data-f="manualOut" value="${esc(r.manualOut||"")}" title="채번제외 줄은 출고일을 직접 입력"></td><td class="io"></td>`;const io=ioOf(r);if(!io.has)return `<td class="io"></td><td class="io"></td><td class="io"></td>`;
+  const late=isLate(r,io);
+  const inR=io.rin&&io.inN<io.n,outR=io.rout&&io.outN<io.n;
+  return `<td class="io">${io.inTxt?esc(io.inTxt):inR?`<span class="rt">입고반품</span>`:""}${io.inTxt&&inR?`<div class="rt">입고반품</div>`:""}</td><td class="io${late&&!outR?" late":""}">${io.outTxt?esc(io.outTxt):outR?`<span class="rt">출고반품</span>`:late?"미출고":""}${io.outTxt&&outR?`<div class="rt">출고반품</div>`:""}</td><td class="vd${io.wrong.length?" bad":""}" title="${esc(io.tos.join(", "))}${io.wrong.length?" — 발주서 납품처("+esc(r.cust)+")와 다릅니다. 오출고인지 확인하세요.":""}">${io.wrong.length?"⚠ ":""}${esc(io.tos.map(shortCo).join(", "))}</td>`;}
+let xlsxLib=null;
+function xlsxTool(){if(!xlsxLib){xlsxLib=loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js").catch(e=>{xlsxLib=null;throw new Error("엑셀 도구를 불러오지 못했습니다");});}return xlsxLib;}
+function normDate(v){if(v instanceof Date&&!isNaN(v))return v.getFullYear()+"-"+pad(v.getMonth()+1,2)+"-"+pad(v.getDate(),2);const t=toDate(v);return t?normDate(t):"";}
+function readSheet(ws){const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:""});
+  for(let h=0;h<Math.min(rows.length,10);h++){const H=rows[h].map(x=>String(x).replace(/\s/g,""));const cs=H.indexOf("시리얼번호"),cd=H.indexOf("작업일자");if(cs>=0&&cd>=0){const ck=H.indexOf("작업구분"),cv=H.indexOf("거래처");
+    return rows.slice(h+1).map(r=>({sn:String(r[cs]||"").trim().toUpperCase(),d:normDate(r[cd]),k:ck>=0?String(r[ck]||""):"",v:cv>=0?String(r[cv]||"").trim():""})).filter(x=>x.sn&&x.d);}}
+  return null;}
+$("#upFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const m=$("#upMsg");
+  try{msg(m,"ok","읽는 중… ("+f.name+", "+Math.round(f.size/1024/1024*10)/10+"MB)");
+    await xlsxTool();const buf=await f.arrayBuffer();
+    const wb=XLSX.read(buf,{type:"array",cellDates:true,sheets:XLSX.read(buf,{type:"array",bookSheets:true}).SheetNames.filter(n=>!/^LIST$|써브웨이/.test(n))});
+    const units=new Set();ROWS.forEach(r=>unitsOf(r).forEach(u=>units.add(u)));
+    const KIND={"예외입고":["in",0],"입고반품":["in",1],"정상출고":["out",0],"출고반품":["out",1]};
+    const ev={in:{},out:{}};let total=0,used=0,sheets=0;const cnt={in:0,out:0};
+    for(const n of wb.SheetNames){const rs=readSheet(wb.Sheets[n]);if(!rs)continue;sheets++;
+      rs.forEach(x=>{total++;const k=KIND[String(x.k).replace(/\s/g,"")]||(x.k?null:(/입고/.test(n)?["in",0]:/출고/.test(n)?["out",0]:null));if(!k||!units.has(x.sn))return;used++;cnt[k[0]]++;(ev[k[0]][x.sn]=ev[k[0]][x.sn]||[]).push({d:x.d,r:k[1],v:x.v});});}
+    if(!sheets){msg(m,"err","'시리얼번호'·'작업일자'·'작업구분' 칸이 있는 시트를 찾지 못했습니다. ERP에서 받은 입출고 파일인지 확인해 주세요.");return;}
+    const next={};
+    for(const k of["in","out"])Object.entries(ev[k]).forEach(([sn,a])=>{a.sort((p,q)=>p.d.localeCompare(q.d)||p.r-q.r);const last=a[a.length-1];
+      const cur=next[sn]||Object.assign({in:"",out:"",inNote:"",outNote:"",outTo:""},IO[sn]||{});
+      if(last.r){cur[k]="";cur[k+"Note"]="반품 "+last.d;if(k==="out")cur.outTo="";}else{cur[k]=last.d;cur[k+"Note"]="";if(k==="out")cur.outTo=last.v||"";}next[sn]=cur;});
+    const ch=Object.entries(next).filter(([sn,v])=>JSON.stringify(v)!==JSON.stringify(IO[sn]||null));
+    const at=new Date().toLocaleString("ko-KR");const meta={inAt:at,inFile:f.name,outAt:at,outFile:f.name};
+    msg(m,"ok","저장 중… "+ch.length+"개");
+    if(mode==="db"){for(const[sn,v]of ch)await retry(()=>db.doc("inout/"+sn).set(v));await retry(()=>db.doc("meta/inout").set(meta));}
+    else{ch.forEach(([sn,v])=>IO[sn]=v);IOMETA=meta;LSIO.put({io:IO,meta:IOMETA});renderAll();}
+    msg(m,"ok","업데이트 완료 · "+f.name+"\n전체 "+total+"행 중 이 도구 채번과 일치: 입고(예외입고·입고반품) "+cnt.in+"행, 출고(정상출고·출고반품) "+cnt.out+"행\n날짜가 바뀐 시리얼 "+ch.length+"개");}
+  catch(err){msg(m,"err","업데이트 실패: "+(err.message||err.code||err));}};
+/* ---------- views ---------- */
+function view(v){if(v==="admin"&&!isAdmin())showLogin();["new","list","form","admin","stock"].forEach(x=>{$("#v-"+x).hidden=x!==v;$("#t-"+x).setAttribute("aria-selected",x===v);});if(v==="form")renderForm();if(v==="list")renderList();if(v==="admin"&&isAdmin())renderAdmin();if(v==="stock"){const f=$("#stockFrame");if(!f.src)f.src="https://docs.google.com/spreadsheets/d/1f93neAzoGTzm2AUD049Xi9BPVusMhlctUo4Vk3udDdg/edit?usp=sharing&rm=minimal";}try{localStorage.setItem("chaebeon-tab",v);}catch(e){}}
+function renderAll(){fillLists();preview();if(!$("#v-list").hidden)renderList();if(!$("#v-form").hidden)renderForm();if(!$("#v-admin").hidden&&isAdmin())renderAdmin();}
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{if(b.dataset.v==="new"&&done&&!editing)resetForm();view(b.dataset.v);});
+$("#addLine").onclick=()=>{addLine();preview();};$("#submit").onclick=submit;
+$("#v-new").addEventListener("input",e=>{if(e.target.classList)e.target.classList.remove("bad");if(e.target.dataset&&(e.target.dataset.k==="body"||e.target.dataset.k==="bodyNote"))e.target.dataset.auto="";preview();});$("#v-new").addEventListener("change",e=>{if(e.target.classList&&e.target.value)e.target.classList.remove("bad");});
+["#q","#fmo","#fmd","#fio"].forEach(s=>$(s).addEventListener("input",renderList));
+$("#pick").onchange=e=>{picked=e.target.value;renderForm();};
+$("#csv").onclick=()=>save("주문형발주리스트_"+new Date().toISOString().slice(0,10)+".csv",csv());
+$("#dl").onclick=async()=>{if(!picked)return;const b=$("#dl");b.disabled=true;b.textContent="PDF 만드는 중…";
+  try{const h=ROWS.find(r=>orderKey(r)===picked)||{};const blob=await makePdf(picked);await save(h.no+"_프레쉬타운 주문형 발주서_"+String(h.cust||"").replace(/[\\/:*?"<>|]/g,"")+".pdf",blob);b.textContent="발주서 PDF 저장";}
+  catch(e){b.textContent="PDF 실패: "+(e.message||e);}b.disabled=false;};
+let pdfLibs=null;
+function pdfTools(){if(!pdfLibs){const B="https://cdnjs.cloudflare.com/ajax/libs/";pdfLibs=loadScript(B+"html2canvas/1.4.1/html2canvas.min.js").then(()=>loadScript(B+"jspdf/2.5.1/jspdf.umd.min.js"));pdfLibs.catch(()=>pdfLibs=null);}return pdfLibs;}
+async function makePdf(k){await pdfTools();if(DW[k]===undefined||DW[k]===null){try{DW[k]=await getDrawings(k);}catch(e){DW[k]=[];}}
+  const box=document.createElement("div");box.className="pdfmode";box.innerHTML=paperHTML(k,DW[k]||[],false,true);document.body.appendChild(box);
+  try{await Promise.all([...box.querySelectorAll("img")].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r;})));
+    const pdf=new window.jspdf.jsPDF({unit:"mm",format:"a4",orientation:"portrait"});const M=12,W=210-2*M,H=297-2*M;let y=M,first=true;
+    for(const el of box.querySelector(".paper").children){const c=await window.html2canvas(el,{scale:2,backgroundColor:"#ffffff",logging:false});if(!c.width||!c.height)continue;
+      let w=W,h=c.height*W/c.width;if(h>H){w=W*H/h;h=H;}if(y+h>M+H&&!first){pdf.addPage();y=M;}
+      pdf.addImage(c.toDataURL("image/jpeg",.92),"JPEG",M+(W-w)/2,y,w,h);y+=h+3;first=false;}
+    return pdf.output("blob");}
+  finally{box.remove();}}
+$("#pr").onclick=()=>window.print();
+$("#f-asap").onchange=e=>{$("#f-due").disabled=e.target.checked;preview();};
+resetForm();
+view("list");
+start();
+}
+</script>
+
+<!-- 깃허브(일반 웹) 버전 전용: 브라우저 저장 안내 + 데이터 백업/가져오기 -->
+<style>
+#ghBar{max-width:1400px;margin:10px auto 0;padding:10px 14px;border:1px solid #e3c36a;background:#fff8e1;color:#5a4300;border-radius:10px;font:14px/1.5 "Noto Sans KR",sans-serif;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+#ghBar b{font-weight:700}#ghBar .b{display:flex;gap:6px;flex-wrap:wrap}
+#ghBar button{border:1px solid #c9a646;background:#fff;color:#5a4300;border-radius:8px;padding:5px 10px;font:inherit;cursor:pointer}
+#ghBar button:hover{background:#fdeeb8}
+@media print{#ghBar{display:none!important}}
+</style>
+<div id="ghBar" class="no-print" hidden>
+  <span><b>이 페이지는 데이터를 지금 쓰는 브라우저에만 저장합니다.</b> 다른 사람·다른 PC와 자동으로 공유되지 않으니, 정기적으로 백업 파일을 내려받아 주세요.</span>
+  <span class="b"><button type="button" id="ghExp">데이터 백업 내려받기</button><button type="button" id="ghImp">백업 파일 불러오기</button><input type="file" id="ghFile" accept=".json,application/json" hidden></span>
+</div>
+<script>
+(function(){
+  var KEYS=["chaebeon-rows-2612","chaebeon-models","chaebeon-inout-2612","chaebeon-dwg-2612","chaebeon-reserved-2612","chaebeon-adminpw"];
+  var bar=document.getElementById("ghBar"),wrap=document.querySelector(".wrap");
+  if(wrap)wrap.parentNode.insertBefore(bar,wrap);
+  // Claude 공유 저장소가 없는 일반 웹에서만 표시
+  if(!(window.claude&&window.claude.use))bar.hidden=false;
+  document.getElementById("ghExp").onclick=function(){
+    var d={app:"chaebeon",version:1,exportedAt:new Date().toISOString(),data:{}};
+    KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!==null)d.data[k]=v;});
+    var b=new Blob([JSON.stringify(d)],{type:"application/json"}),a=document.createElement("a");
+    var t=new Date(),p=function(n){return String(n).padStart(2,"0");};
+    a.href=URL.createObjectURL(b);a.download="자동채번_백업_"+t.getFullYear()+p(t.getMonth()+1)+p(t.getDate())+"_"+p(t.getHours())+p(t.getMinutes())+".json";
+    document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1000);
+  };
+  var f=document.getElementById("ghFile");
+  document.getElementById("ghImp").onclick=function(){f.value="";f.click();};
+  f.onchange=function(){
+    var file=f.files[0];if(!file)return;var r=new FileReader();
+    r.onload=function(){
+      try{var d=JSON.parse(r.result);if(!d||d.app!=="chaebeon"||!d.data)throw 0;}
+      catch(e){alertBox("자동채번 백업 파일이 아닙니다.");return;}
+      if(!confirm("지금 이 브라우저에 있는 데이터를 백업 파일 내용으로 바꿉니다.\n(백업 시각: "+(d.exportedAt||"알 수 없음")+")\n계속할까요?"))return;
+      try{KEYS.forEach(function(k){if(k in d.data)localStorage.setItem(k,d.data[k]);else localStorage.removeItem(k);});}
+      catch(e){alertBox("브라우저 저장 공간이 부족해 불러오지 못했습니다.");return;}
+      location.reload();
+    };
+    r.readAsText(file,"utf-8");
+  };
+  function alertBox(m){window.alert(m);}
+})();
+</script>
+</body></html>

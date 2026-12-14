@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html><head><base target="_top">
+<style>
+ body{font-family:'Malgun Gothic',sans-serif;font-size:13px;margin:8px;color:#222}
+ h3{margin:4px 0 10px}
+ .grid{display:grid;grid-template-columns:110px 1fr 110px 1fr;gap:6px 10px;align-items:center;margin-bottom:12px}
+ label{font-weight:bold;color:#37474f}
+ input,select,textarea{font:inherit;padding:4px 6px;border:1px solid #bbb;border-radius:4px;width:100%;box-sizing:border-box}
+ table{border-collapse:collapse;width:100%}
+ th{background:#37474f;color:#fff;font-weight:normal;padding:5px 3px;font-size:12px}
+ td{border:1px solid #ddd;padding:2px}
+ td input,td select{border:none;padding:4px}
+ .kind{font-size:11px;color:#1565c0;white-space:nowrap}
+ .kind.bad{color:#c62828;font-weight:bold}
+ .req{color:#c62828}
+ .btns{margin-top:12px;display:flex;gap:8px;justify-content:flex-end}
+ button{font:inherit;padding:8px 18px;border:0;border-radius:4px;cursor:pointer}
+ .pri{background:#1565c0;color:#fff} .sec{background:#eceff1}
+ #msg{margin-top:10px;white-space:pre-wrap}
+ .ok{background:#e8f5e9;border:1px solid #a5d6a7;padding:10px;border-radius:4px}
+ .err{background:#ffebee;border:1px solid #ef9a9a;padding:10px;border-radius:4px;color:#b71c1c}
+ .hint{font-size:11px;color:#777}
+</style></head>
+<body>
+<div class="grid">
+ <label>발주일 <span class="req">*</span></label><input type="date" id="orderDate">
+ <label>납품처 <span class="req">*</span></label><input id="customer" placeholder="예: 써브웨이-춘천온의점(가맹)">
+ <label>납품요청일</label><div><input id="due" placeholder="2026-12-13 또는 ASAP"><div class="hint">날짜가 아니면(ASAP 등) 발주일의 월로 채번</div></div>
+ <label>발주자</label><input id="orderer" placeholder="예: 블루닉스 주식회사-정주원차장">
+ <label>출고월 지정</label><div><input type="month" id="manualShip"><div class="hint">납기와 실제 출고월이 다를 때만</div></div>
+ <label>담당자</label><input id="manager">
+</div>
+<table id="lines">
+ <tr><th>NO</th><th style="width:150px">모델명 *</th><th style="width:50px">수량</th><th>사용몸체</th><th>특주</th><th>간냉/직냉</th><th>몸체 규격</th>
+     <th>상판변경</th><th>몸체 특이사항</th><th>상판 규격(WxD)</th><th style="width:200px">상판 특이사항</th><th>채번제외</th></tr>
+</table>
+<div style="margin-top:10px"><label>참고사항</label><textarea id="note" rows="3"></textarea></div>
+<div class="btns"><button class="sec" onclick="google.script.host.close()">닫기</button><button class="pri" id="go" onclick="submitOrder()">등록하고 채번받기</button></div>
+<div id="msg"></div>
+<script>
+ var N = 5, oxSel = '<select><option></option><option>O</option><option>X</option></select>';
+ var t = document.getElementById('lines');
+ for (var i = 1; i <= N; i++) {
+   var tr = t.insertRow();
+   tr.innerHTML = '<td style="text-align:center">' + i + '</td>' +
+     '<td><input class="model" onchange="chk(this)"><div class="kind"></div></td><td><input class="qty" type="number" min="1" value="1"></td>' +
+     '<td><input class="body"></td><td>' + oxSel + '</td><td><select><option></option><option>간냉</option><option>직냉</option></select></td>' +
+     '<td><input class="bodySize"></td><td>' + oxSel + '</td><td><input class="bodyNote"></td><td><input class="topSize"></td><td><input class="topNote"></td>' +
+     '<td style="text-align:center"><input type="checkbox" class="ex" style="width:auto"></td>';
+ }
+ document.getElementById('orderDate').valueAsDate = new Date();
+ function chk(el) {
+   var k = el.nextElementSibling; if (!el.value.trim()) { k.textContent = ''; return; }
+   k.textContent = '확인 중…';
+   google.script.run.withSuccessHandler(function (r) { k.textContent = r; k.className = 'kind' + (r.indexOf('⚠') === 0 ? ' bad' : ''); }).previewKind(el.value);
+ }
+ function v(id) { return document.getElementById(id).value; }
+ function submitOrder() {
+   var lines = [];
+   for (var i = 1; i < t.rows.length; i++) {
+     var c = t.rows[i].cells, s = t.rows[i].querySelectorAll('select');
+     lines.push({ model: c[1].querySelector('input').value, qty: c[2].querySelector('input').value, body: c[3].querySelector('input').value,
+       special: s[0].value, cooling: s[1].value, bodySize: c[6].querySelector('input').value, topChange: s[2].value,
+       bodyNote: c[8].querySelector('input').value, topSize: c[9].querySelector('input').value, topNote: c[10].querySelector('input').value,
+       exclude: c[11].querySelector('input').checked });
+   }
+   if (!v('customer').trim()) { show('err', '납품처를 입력하세요.'); return; }
+   var order = { orderDate: v('orderDate'), customer: v('customer'), due: v('due'), orderer: v('orderer'), manager: v('manager'),
+     manualShip: v('manualShip'), note: v('note'), lines: lines };
+   var b = document.getElementById('go'); b.disabled = true; b.textContent = '등록 중…';
+   google.script.run.withSuccessHandler(function (r) {
+     var h = '등록 완료 · 발주번호 ' + r.orderNo + ' (출고월 ' + r.ship + ')\n';
+     r.lines.forEach(function (l, i) { h += (i + 1) + '. ' + l.model + ' × ' + l.qty + '  →  ' + l.code + '\n'; });
+     h += '\n발주서 PDF를 만드는 중…';
+     show('ok', h); b.textContent = '등록됨';
+     google.script.run.withSuccessHandler(function (url) {
+       document.getElementById('msg').firstChild.innerHTML += '<br><a href="' + url + '" target="_blank">발주서 PDF 열기</a>';
+     }).withFailureHandler(function (e) { document.getElementById('msg').firstChild.innerHTML += '<br>PDF 생성 실패: ' + e.message + ' (메뉴 > 발주서 PDF 만들기로 다시 시도)'; })
+       .makePdf(r.orderNo);
+   }).withFailureHandler(function (e) { show('err', e.message); b.disabled = false; b.textContent = '등록하고 채번받기'; }).registerOrder(order);
+ }
+ function show(cls, text) { var m = document.getElementById('msg'); m.innerHTML = ''; var d = document.createElement('div'); d.className = cls; d.textContent = text; m.appendChild(d); }
+</script>
+</body></html>
