@@ -796,10 +796,24 @@ function pdfTools(){if(!pdfLibs){const B="https://cdnjs.cloudflare.com/ajax/libs
 async function makePdf(k){await pdfTools();if(DW[k]===undefined||DW[k]===null){try{DW[k]=await getDrawings(k);}catch(e){DW[k]=[];}}
   const box=document.createElement("div");box.className="pdfmode";box.innerHTML=paperHTML(k,DW[k]||[],false,true);document.body.appendChild(box);
   try{await Promise.all([...box.querySelectorAll("img")].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r;})));
-    const pdf=new window.jspdf.jsPDF({unit:"mm",format:"a4",orientation:"portrait"});const M=12,W=210-2*M,H=297-2*M;let y=M,first=true;
-    for(const el of box.querySelector(".paper").children){const c=await window.html2canvas(el,{scale:2,backgroundColor:"#ffffff",logging:false});if(!c.width||!c.height)continue;
-      let w=W,h=c.height*W/c.width;if(h>H){w=W*H/h;h=H;}if(y+h>M+H&&!first){pdf.addPage();y=M;}
-      pdf.addImage(c.toDataURL("image/jpeg",.92),"JPEG",M+(W-w)/2,y,w,h);y+=h+3;first=false;}
+    const pdf=new window.jspdf.jsPDF({unit:"mm",format:"a4",orientation:"portrait"});const M=12,W=210-2*M,H=297-2*M,G=3;
+    /* 조각마다 그림으로 만든 뒤, 기본은 A4 한 장에 모두 넣는다(도면을 줄여서라도). 도면이 너무 작아질 때만 도면을 다음 장으로. */
+    const parts=[];for(const el of box.querySelector(".paper").children){const c=await window.html2canvas(el,{scale:2,backgroundColor:"#ffffff",logging:false});if(!c.width||!c.height)continue;
+      parts.push({c,dw:el.classList.contains("dwg"),h:c.height*W/c.width});}
+    const sum=a=>a.reduce((t,p)=>t+p.h,0)+Math.max(a.length-1,0)*G;
+    const text=parts.filter(p=>!p.dw),dws=parts.filter(p=>p.dw);
+    const put=(p,y,f)=>{const w=W*f,h=p.h*f;pdf.addImage(p.c.toDataURL("image/jpeg",.92),"JPEG",M+(W-w)/2,y,w,h);return y+h+G;};
+    const all=sum(parts);
+    if(all<=H){let y=M;parts.forEach(p=>{y=put(p,y,1);});return pdf.output("blob");}
+    const g=H/all;                                   // 1) 전체를 조금 줄여 한 장 (글자가 읽힐 만큼만)
+    if(g>=.85){let y=M;parts.forEach(p=>{y=put(p,y,g);});return pdf.output("blob");}
+    const ts=.85,room=H-sum(text)*ts-dws.length*G,dh=dws.reduce((t,p)=>t+p.h,0),f=Math.min(1,room/dh);
+    if(dws.length&&f>=.3){let y=M;parts.forEach(p=>{y=put(p,y,p.dw?f:ts);});return pdf.output("blob");}   // 2) 글자는 살짝, 도면은 남는 칸에 맞춰 줄여 한 장
+    // 3) 도면이 너무 작아지면: 1장 = 발주 내용, 2장 = 도면(되도록 한 장에 모아서)
+    const tf=Math.min(1,H/sum(text));let y=M;text.forEach(p=>{y=put(p,y,tf);});
+    const df=Math.min(1,H/sum(dws));pdf.addPage();y=M;
+    if(df>=.5)dws.forEach(p=>{y=put(p,y,df);});
+    else dws.forEach((p,i)=>{const ff=Math.min(1,H/p.h);if(i&&y+p.h*ff>M+H){pdf.addPage();y=M;}y=put(p,y,ff);});
     return pdf.output("blob");}
   finally{box.remove();}}
 $("#pr").onclick=()=>window.print();
