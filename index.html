@@ -249,7 +249,7 @@ tr.grp td{border-top:2px solid var(--ink)}
    웹 앱 주소는 코드에 넣지 않고, 링크(?api=주소) 또는 '구글 시트에 연결' 버튼으로 한 번 넣으면 이 브라우저에 기억됩니다.
    파일로 전달할 때만 아래 SHEET_API_BAKED 에 주소를 넣어 둘 수 있습니다. */
 (function(){
-  var SHEET_API_BAKED="";
+  var SHEET_API_BAKED="https://script.google.com/macros/s/AKfycbwkFfQl2nLt-nbe2VW42d7iQX8yuFaTvPdGWcc5_Vo9lXm6ccRuiBElx9g9KU7eOJGwXg/exec"; // 2026-12-15 JH 결정: 기본 주소만 열어도 이 시트에 연결
   var KEY="chaebeon-sheet-api";
   function norm(a){a=String(a||"").trim();if(!a)return "";if(/^[\w-]{20,}$/.test(a))a="https://script.google.com/macros/s/"+a+"/exec";
     return /^https:\/\/script\.google\.com\/(a\/[^\/]+\/)?macros\/s\/[\w-]+\/exec$/.test(a)?a:"";}
@@ -258,7 +258,7 @@ tr.grp td{border-top:2px solid var(--ink)}
   var api="";try{api=norm(localStorage.getItem(KEY));}catch(e){}
   if(fromLink==="off")api="";else api=api||norm(fromLink)||norm(SHEET_API_BAKED);
   window.SHEET_API=api;
-  try{if(api&&/^https?:/.test(location.protocol)){var cu=new URL(location.href);if(cu.searchParams.get("api")!==api&&!new URLSearchParams(cu.hash.replace(/^#/,"")).get("api")){cu.searchParams.set("api",api);history.replaceState(null,"",cu.toString());}}}catch(e){}
+  try{if(api&&api!==norm(SHEET_API_BAKED)&&/^https?:/.test(location.protocol)){var cu=new URL(location.href);if(cu.searchParams.get("api")!==api&&!new URLSearchParams(cu.hash.replace(/^#/,"")).get("api")){cu.searchParams.set("api",api);history.replaceState(null,"",cu.toString());}}}catch(e){}
   window.sheetApiConnect=function(v){var a=norm(v);if(!a)return false;try{localStorage.setItem(KEY,a);}catch(e){}return true;};
   if(!api||(window.claude&&window.claude.use))return;
 
@@ -503,7 +503,7 @@ async function submit(){wrote=[];
   }catch(e){await unlock();let rb="";if(wrote.length&&!done){let bad=0;for(const id of wrote){try{await delRow(id);}catch(x){bad++;}}rb=bad?"\n(이미 저장된 "+wrote.length+"줄 중 "+bad+"줄을 되돌리지 못했습니다. 발주리스트에서 확인해 주세요.)":"\n(그 사이 저장된 "+wrote.length+"줄은 되돌렸습니다.)";wrote=[];}msg(m,"err",(e.message||String(e))+rb);$("#submit").disabled=false;$("#submit").textContent=editing?"수정본 저장":"등록하고 채번받기";}
   busy=false;
 }
-function resetForm(){done=false;pending=[];renderThumbs();$("#dropMsg").textContent="이미지(JPG·PNG)와 PDF를 올릴 수 있습니다. 용량을 줄여 저장하고 발주서에 이미지로 표시됩니다.";["#f-cust","#f-due","#f-orderer","#f-mgr","#f-tel","#f-note"].forEach(s=>$(s).value="");$("#f-asap").checked=false;$("#f-due").disabled=false;fillLists();$("#lines").innerHTML="";nLines=0;uid=0;addLine();addLine();$("#f-date").valueAsDate=new Date();$("#submit").disabled=false;$("#submit").textContent="등록하고 채번받기";msg($("#newMsg"),"","");preview();}
+function resetForm(){done=false;pending=[];renderThumbs();$("#dropMsg").textContent="이미지(JPG·PNG)와 PDF를 올릴 수 있습니다. 용량을 줄여 저장하고 발주서에 이미지로 표시됩니다.";["#f-cust","#f-due","#f-orderer","#f-mgr","#f-tel","#f-note"].forEach(s=>$(s).value="");$("#f-asap").checked=false;$("#f-due").disabled=false;fillLists();$("#lines").innerHTML="";nLines=0;uid=0;addLine();addLine();$("#f-date").value=todayStr();$("#f-date").dataset.auto="1";$("#submit").disabled=false;$("#submit").textContent="등록하고 채번받기";msg($("#newMsg"),"","");preview();}
 
 /* ---------- list ---------- */
 const orderKey=r=>r.year+"|"+r.no;
@@ -603,7 +603,7 @@ let editing=null;
 async function openEdit(k){const ls=ROWS.filter(r=>orderKey(r)===k&&r.status!=="취소"&&r.status!=="수정전").sort((a,b)=>a.line-b.line);
   if(!ls.length){alertMsg("이 발주는 수정할 수 있는 줄이 없습니다 (취소 또는 이미 수정됨).");return;}
   resetForm();const h=ls[0];editing={key:k,no:h.no,year:h.year,date:h.date};
-  $("#f-date").value=/^\d{4}-\d{2}-\d{2}$/.test(h.date)?h.date:"";$("#f-cust").value=h.cust||"";$("#f-orderer").value=h.orderer||"";$("#f-mgr").value=h.mgr||"";$("#f-tel").value=h.tel||"";$("#f-note").value=h.note||"";
+  $("#f-date").value=/^\d{4}-\d{2}-\d{2}$/.test(h.date)?h.date:"";$("#f-date").dataset.auto="";$("#f-cust").value=h.cust||"";$("#f-orderer").value=h.orderer||"";$("#f-mgr").value=h.mgr||"";$("#f-tel").value=h.tel||"";$("#f-note").value=h.note||"";
   if(/^\d{4}-\d{2}-\d{2}$/.test(h.due||""))$("#f-due").value=h.due;
   $("#lines").innerHTML="";nLines=0;uid=0;
   ls.forEach(r=>{addLine();const el=$("#lines").lastElementChild;el.dataset.src=r.line;LF.forEach(([key])=>{const f=el.querySelector(`[data-k="${key}"]`);if(f&&r[key]!=null)f.value=r[key];});el.querySelector('[data-k="exclude"]').checked=r.status==="채번제외";});
@@ -778,7 +778,7 @@ $("#upFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!
     msg(m,"ok","업데이트 완료 · "+f.name+"\n전체 "+total+"행 중 이 도구 채번과 일치: 입고(예외입고·입고반품) "+cnt.in+"행, 출고(정상출고·출고반품) "+cnt.out+"행\n날짜가 바뀐 시리얼 "+ch.length+"개");}
   catch(err){msg(m,"err","업데이트 실패: "+(err.message||err.code||err));}};
 /* ---------- views ---------- */
-function view(v){if(v==="admin"&&!isAdmin())showLogin();["new","list","form","admin","stock"].forEach(x=>{$("#v-"+x).hidden=x!==v;$("#t-"+x).setAttribute("aria-selected",x===v);});if(v==="form")renderForm();if(v==="list")renderList();if(v==="admin"&&isAdmin())renderAdmin();if(v==="stock"){const f=$("#stockFrame");if(!f.src)f.src="https://docs.google.com/spreadsheets/d/1f93neAzoGTzm2AUD049Xi9BPVusMhlctUo4Vk3udDdg/edit?usp=sharing&rm=minimal";}try{localStorage.setItem("chaebeon-tab",v);}catch(e){}}
+function view(v){if(v==="admin"&&!isAdmin())showLogin();["new","list","form","admin","stock"].forEach(x=>{$("#v-"+x).hidden=x!==v;$("#t-"+x).setAttribute("aria-selected",x===v);});if(v==="new")bumpToday();if(v==="form")renderForm();if(v==="list")renderList();if(v==="admin"&&isAdmin())renderAdmin();if(v==="stock"){const f=$("#stockFrame");if(!f.src)f.src="https://docs.google.com/spreadsheets/d/1f93neAzoGTzm2AUD049Xi9BPVusMhlctUo4Vk3udDdg/edit?usp=sharing&rm=minimal";}try{localStorage.setItem("chaebeon-tab",v);}catch(e){}}
 function renderAll(){fillLists();preview();if(!$("#v-list").hidden)renderList();if(!$("#v-form").hidden)renderForm();if(!$("#v-admin").hidden&&isAdmin())renderAdmin();}
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{if(b.dataset.v==="new"&&done&&!editing)resetForm();view(b.dataset.v);});
 $("#addLine").onclick=()=>{addLine();preview();};$("#submit").onclick=submit;
@@ -801,6 +801,10 @@ async function makePdf(k){await pdfTools();if(DW[k]===undefined||DW[k]===null){t
     return pdf.output("blob");}
   finally{box.remove();}}
 $("#pr").onclick=()=>window.print();
+/* 발주일: 직접 바꾸지 않았으면 늘 오늘 날짜로 (창을 밤새 열어 둬도 다음 날 다시 맞춤) */
+$("#f-date").addEventListener("input",e=>{e.target.dataset.auto="";});
+function bumpToday(){const d=$("#f-date");if(d.dataset.auto==="1"&&!editing&&!done&&d.value!==todayStr()){d.value=todayStr();preview();}}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)bumpToday();});window.addEventListener("focus",bumpToday);setInterval(bumpToday,60000);
 $("#f-asap").onchange=e=>{$("#f-due").disabled=e.target.checked;preview();};
 resetForm();
 view("list");
