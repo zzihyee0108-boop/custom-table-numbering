@@ -441,7 +441,7 @@ function autoMech(el,m){const s=el.querySelector('[data-k="bodyNote"]');if(!s||!
 let nLines=0;
 let uid=0;
 function addLine(){if(nLines>=10)return;nLines++;uid++;const d=document.createElement("div");d.className="line";d.dataset.i=nLines;
-  d.innerHTML=`<div class="ln">${nLines}<button class="del no-print" title="이 줄 삭제" data-del="1">×</button></div><div class="lf">${LF.map(([k,l,ph,w,t,o])=>`<label class="f ${w}">${l}${t==="sel"?`<select id="l${uid}-${k}" data-k="${k}"><option value="">선택</option>${o.map(v=>`<option>${v}</option>`).join("")}</select>`:t==="num"?`<input id="l${uid}-${k}" data-k="${k}" type="number" min="1" value="1">`:t==="in"?`<input id="l${uid}-${k}" data-k="${k}" class="up" autocomplete="off" list="${k==="model"?"dl-model":"dl-body"}" placeholder="${esc(ph)}">`:`<input id="l${uid}-${k}" data-k="${k}" autocomplete="off" placeholder="${esc(ph)}">`}</label>`).join("")}<label class="f" style="flex-direction:row;align-items:center;gap:6px;white-space:nowrap;grid-column:span 2"><input type="checkbox" data-k="exclude" style="width:auto">채번제외 (상판만 등)</label></div><div class="stamp"><span class="k">채번코드</span><span class="c">모델명을 입력하세요</span></div>`;
+  d.innerHTML=`<div class="ln">${nLines}<button class="del no-print" title="이 줄 삭제" data-del="1">×</button></div><div class="lf">${LF.map(([k,l,ph,w,t,o])=>`<label class="f ${w}">${l}${t==="sel"?`<select id="l${uid}-${k}" data-k="${k}"><option value="">선택</option>${o.map(v=>`<option>${v}</option>`).join("")}</select>`:t==="num"?`<input id="l${uid}-${k}" data-k="${k}" type="number" min="1" value="1">`:t==="in"?`<input id="l${uid}-${k}" data-k="${k}" class="up" autocomplete="off" list="${k==="model"?"dl-model":"dl-body"}" placeholder="${esc(ph)}">`:`<input id="l${uid}-${k}" data-k="${k}" autocomplete="off" placeholder="${esc(ph)}">`}</label>`).join("")}<label class="f exl" style="flex-direction:row;align-items:center;gap:6px;white-space:nowrap;grid-column:span 2;justify-self:start;width:auto;cursor:pointer"><input type="checkbox" data-k="exclude" style="width:auto">채번제외 (상판만 등)</label></div><div class="stamp"><span class="k">채번코드</span><span class="c">모델명을 입력하세요</span></div>`;
   $("#lines").appendChild(d);fillLineLists(d);
   d.querySelector('[data-k="model"]').addEventListener("change",()=>{autoBody(d);fillLineLists(d);preview();});}
 function validate(){document.querySelectorAll(".bad").forEach(e=>e.classList.remove("bad"));const miss=[];const flag=(el,name)=>{el.classList.add("bad");miss.push(name);};
@@ -477,6 +477,8 @@ async function submit(){wrote=[];
   busy=true;$("#submit").disabled=true;$("#submit").textContent="등록 중…";msg(m,"","");
   try{
     const est=[...document.querySelectorAll(".line")].filter(el=>el.querySelector('[data-k="model"]').value.trim()).map(el=>{const st=el.querySelector(".stamp");return st.classList.contains("est")?st.querySelector(".c").textContent:"";});
+    const exl=o.lines.map((l,i)=>l.exclude&&kindOf(l.model)?(i+1)+"번 줄 "+l.model:"").filter(Boolean);
+    if(exl.length&&!confirm("'채번제외'가 체크되어 있어 채번코드 없이 등록됩니다.\n· "+exl.join("\n· ")+"\n\n상판만 바꾸는 등 번호가 필요 없는 경우에만 '확인'을 누르세요. 번호가 필요하면 '취소'를 누르고 체크를 풀어 주세요.")){busy=false;$("#submit").disabled=false;$("#submit").textContent=editing?"수정본 저장":"등록하고 채번받기";return;}
     if(!await lock(()=>{$("#submit").textContent="앞 사람 등록 끝나길 기다리는 중…";}))throw new Error("다른 사람의 등록이 오래 걸리고 있습니다. 잠시 후 다시 눌러 주세요.");
     $("#submit").textContent="등록 중…";
     const rows=await freshRows();
@@ -815,7 +817,7 @@ start();
 <!-- 깃허브(일반 웹) 버전 전용: 브라우저 저장 안내 + 데이터 백업/가져오기 -->
 <style>
 #ghBar{max-width:1400px;margin:10px auto 0;padding:10px 14px;border:1px solid #e3c36a;background:#fff8e1;color:#5a4300;border-radius:10px;font:14px/1.5 "Noto Sans KR",sans-serif;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-#ghBar[hidden]{display:none!important}#ghBar.on{border-color:#9ccf9f;background:#eef8ef;color:#1d5a24}#ghBar b{font-weight:700}#ghBar .b{display:flex;gap:6px;flex-wrap:wrap}
+#ghBar[hidden]{display:none!important}.exl:has(input:checked){color:var(--red);font-weight:700}#ghBar.on{border-color:#9ccf9f;background:#eef8ef;color:#1d5a24}#ghBar b{font-weight:700}#ghBar .b{display:flex;gap:6px;flex-wrap:wrap}
 #ghBar button{border:1px solid #c9a646;background:#fff;color:#5a4300;border-radius:8px;padding:5px 10px;font:inherit;cursor:pointer}
 #ghBar button:hover{background:#fdeeb8}
 @media print{#ghBar{display:none!important}}
