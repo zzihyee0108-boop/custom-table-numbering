@@ -128,7 +128,7 @@ tr.grp td{border-top:2px solid var(--ink)}
       <label class="f">납품처 *<input id="f-cust" placeholder="써브웨이-춘천온의점(가맹)"></label>
       <div class="fcol"><label for="f-due">납품요청일 (출고일) *</label><div class="duerow"><input type="date" id="f-due"><input type="checkbox" id="f-asap" hidden></div><span class="hint">이 날짜의 월로 채번</span></div>
       <label class="f">발주자 *<input id="f-orderer"></label>
-      <div class="pair"><label class="f">담당자 *<input id="f-mgr"></label><label class="f">연락처 *<input id="f-tel" type="tel" placeholder="010-0000-0000"></label></div>
+      <div class="pair"><label class="f">납품처담당자 *<input id="f-mgr"></label><label class="f">연락처 *<input id="f-tel" type="tel" placeholder="010-0000-0000"></label></div>
     </div>
     <datalist id="dl-model"></datalist><datalist id="dl-body"></datalist>
     <div class="lines" id="lines"></div>
@@ -445,7 +445,7 @@ function addLine(){if(nLines>=10)return;nLines++;uid++;const d=document.createEl
   $("#lines").appendChild(d);fillLineLists(d);
   d.querySelector('[data-k="model"]').addEventListener("change",()=>{autoBody(d);fillLineLists(d);preview();});}
 function validate(){document.querySelectorAll(".bad").forEach(e=>e.classList.remove("bad"));const miss=[];const flag=(el,name)=>{el.classList.add("bad");miss.push(name);};
-  [["#f-date","발주일"],["#f-cust","납품처"],["#f-orderer","발주자"],["#f-mgr","담당자"],["#f-tel","연락처"]].forEach(([id,n])=>{if(!$(id).value.trim())flag($(id),n);});
+  [["#f-date","발주일"],["#f-cust","납품처"],["#f-orderer","발주자"],["#f-mgr","납품처담당자"],["#f-tel","연락처"]].forEach(([id,n])=>{if(!$(id).value.trim())flag($(id),n);});
   if(!$("#f-asap").checked&&!$("#f-due").value)flag($("#f-due"),"납품요청일");
   else if($("#f-due").value&&$("#f-date").value&&$("#f-due").value<$("#f-date").value)flag($("#f-due"),"납품요청일(발주일 이전 날짜는 선택할 수 없습니다)");
   let used=0;document.querySelectorAll(".line").forEach((el,i)=>{const f=k=>el.querySelector(`[data-k="${k}"]`);const blank=REQ.concat(["topNote"]).every(k=>k==="qty"||!f(k).value.trim());if(blank)return;used++;
