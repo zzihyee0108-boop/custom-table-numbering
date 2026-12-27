@@ -174,7 +174,7 @@ tr.grp td{border-top:2px solid var(--ink)}
   </section>
 
   <section id="v-stock" hidden>
-    <div class="fsh"><div><h2>프레쉬타운 재고</h2><div id="fsSrc"></div></div><div class="fsb"><button class="btn pri" id="fsUp" hidden>엑셀 올리기</button><button class="btn" id="fsLogin">관리자 로그인 후 엑셀 올리기</button><input type="file" id="fsFile" accept=".xls,.xlsx,.xlsm" multiple hidden><a class="btn" href="https://docs.google.com/spreadsheets/d/1f93neAzoGTzm2AUD049Xi9BPVusMhlctUo4Vk3udDdg/edit?usp=sharing" target="_blank" rel="noopener">이전 재고 시트 ↗</a></div></div>
+    <div class="fsh"><div><h2>프레쉬타운 재고</h2><div id="fsSrc"></div></div><div class="fsb"><button class="btn pri" id="fsUp" hidden>엑셀 올리기</button><button class="btn" id="fsLogin">관리자 로그인 후 엑셀 올리기</button><input type="file" id="fsFile" accept=".xls,.xlsx,.xlsm" multiple hidden></div></div>
     <div id="fsMsg"></div>
     <div class="fsempty" id="fsEmpty">재고 자료를 불러오는 중입니다…</div>
     <div id="fsBody" hidden>
@@ -871,9 +871,7 @@ const FR=(()=>{
 
   /* ---- JH가 확인해 준 예외(2026-12-28). 원본이 바로잡히면 조건에 안 맞아 저절로 빠진다 ---- */
   const FIX_ORDER=[{ord:"SO2612001256",code:"LMT-910RRS",to:"LMT-910RS"}]; // 12-036: 라셀르 메모(LT-914RS)가 맞음
-  const FIX_MEMO=[{m:"LTB-1524RS",ord:"12월 035",to:"LPT-1834R",text:"앞 작업대 150mm 연장",sale:"LMTP-1830RS"}]; // 12-035: 두 줄에 적혔지만 한 대. LMTP-1830RS로 등록 예정
   const fixCode=(ord,code)=>{const f=FIX_ORDER.find(x=>x.ord===ord&&x.code===code);return f?f.to:code;};
-  function fixItems(items){const L=items.map(x=>({...x,memos:x.memos.slice(),texts:x.texts.slice()}));FIX_MEMO.forEach(f=>{const a=L.find(x=>x.m===f.m),b=L.find(x=>x.m===f.to);if(!a||!b)return;const i=a.memos.findIndex(m=>m.ord.replace(/\s/g,"")===f.ord.replace(/\s/g,"")),t=b.texts.findIndex(x=>x.includes(f.text));if(i<0||t<0)return;b.memos.push({...a.memos.splice(i,1)[0],sale:f.sale,from:f.m});b.texts.splice(t,1);});return L;}
 
   /* ---- 계산 ---- */
   const coKey=t=>String(t||"").replace(/\(주\)|㈜|주식회사|\([^)]*\)/g,"").replace(/[^0-9A-Za-z가-힣]/g,"").toUpperCase();
@@ -892,26 +890,27 @@ const FR=(()=>{
     sku.forEach(s=>{R[PK(s.code)].fc+=s.fc;});mine.forEach(o=>R[PK(o.code)].orders.push(o));
     const unmapped=[],conflicts=[],renamed=[],notes=[],links=[];
     ((D.fac&&D.fac.models)||[]).forEach(m=>{const p=pick(m);if(p)R[p.sku].own=true;});
-    fixItems((D.fac&&D.fac.items)||[]).forEach(x=>{const p=pick(x.m),act=x.stock||x.prod.length;
+    ((D.fac&&D.fac.items)||[]).forEach(x=>{const p=pick(x.m),act=x.stock||x.prod.length;
       if(!p){if(act||x.memos.length)unmapped.push(x);return;}const r=R[p.sku];r.raw+=x.stock;if(act)r.models.push(x.m);if(act&&x.m!==p.sku)renamed.push([x.m,p.sku]);if(act&&p.alt.length)conflicts.push([x.m,p.sku,p.alt]);
       let stock=x.stock;const prod=x.prod.map(y=>({...y})).sort((a,b)=>(a.d||"9").localeCompare(b.d||"9"));
       const fromProd=n=>{let t=0;prod.forEach(y=>{const k=Math.min(y.q,n-t);y.q-=k;t+=k;});return t;},fromStock=n=>{const k=Math.max(0,Math.min(stock,n));stock-=k;return k;};
       const adjTo=x.texts.map(t=>t.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일\s*로\s*조정/)).find(Boolean);
-      x.memos.forEach(m=>{const fs=x.kind==="body"?fromStock(m.q):0,fp=fromProd(m.q-fs);const a={m:x.m,sku:p.sku,kind:x.kind,q:m.q,fs,fp,left:m.q-fs-fp,d:adjTo?iso(m.d.slice(0,4),adjTo[1],adjTo[2]):m.d,who:m.who,ord:m.ord,plan:m.sale||"",from:m.from||""};r.adj.push(a);links.push(a);});
+      x.memos.forEach(m=>{const fs=x.kind==="body"?fromStock(m.q):0,fp=fromProd(m.q-fs);const a={m:x.m,sku:p.sku,kind:x.kind,q:m.q,fs,fp,left:m.q-fs-fp,d:adjTo?iso(m.d.slice(0,4),adjTo[1],adjTo[2]):m.d,who:m.who,ord:m.ord};r.adj.push(a);links.push(a);});
       x.texts.forEach(t=>{const n=t.match(/(\d+)\s*대/);if(!n||!act)return;
-        if(/특주상판|폐기/.test(t)){const q=+n[1],fp=fromProd(q),fs=fromStock(q-fp);r.adj.push({m:x.m,sku:p.sku,kind:"note",q,fs,fp,left:q-fs-fp,d:"",who:t,ord:""});}else notes.push({m:x.m,sku:p.sku,t});});
+        if(/특주상판|폐기/.test(t)){const q=+n[1],fp=fromProd(q),fs=fromStock(q-fp);r.adj.push({m:x.m,sku:p.sku,kind:"note",q,fs,fp,left:q-fs-fp,d:"",who:t,ord:""});}
+        else if(/수리품/.test(t)){const q=+n[1],fs=fromStock(q);r.adj.push({m:x.m,sku:p.sku,kind:"note",q,fs,fp:0,left:q-fs,d:"",who:t,ord:""});} // 2026-12-28 JH: 수리품은 현재고에서 뺀다
+        else notes.push({m:x.m,sku:p.sku,t});});
       r.F+=stock;prod.forEach(y=>{if(y.q>0)r.prod.push({d:y.d,q:y.q,m:x.m});});});
     /* 메모와 출고현황 주문 짝짓기: 같은 몸체를 쓰는 품번 + 같은 거래처. 날짜는 서로 다를 수 있어 앞뒤로 넓게 본다.
        아직 더존에 안 들어온 건은 공장 쪽에서 이미 뺐으니 주문에서 다시 빼지 않고, 이미 들어온 건은 더존재고를 쓰는 주문이므로 그대로 뺀다. */
     const claim={}; // 같은 더존재고를 두 메모의 입고 근거로 쓰지 않게
     links.forEach(a=>{
       const no=(String(a.ord).match(/(\d{1,2})\s*월\s*(\d{1,3})/)||[]).slice(1),ln=no.length?(ctx.lines||[]).filter(l=>l.no===pad(+no[0],2)+"-"+pad(+no[1],3)&&(()=>{const p=pick(tx(l.body).replace(/RRS/,"R-RS"))||pick(tx(l.body));return tx(l.body)===a.m||(p&&p.sku===a.sku);})()):[];
-      a.sale=uniq(ln.map(l=>l.model).concat(a.plan||[]));
+      a.sale=uniq(ln.map(l=>l.model));
       const rel=o=>PK(o.code)===a.sku||bodyRow[PK(o.code)]===a.sku||a.sale.includes(o.code),near=o=>o.d>=add(a.d,-10)&&o.d<=add(a.d,75);
       const co=mine.filter(o=>o.q>0&&near(o)&&sameCo(a.who,o)),c=co.filter(o=>rel(o)&&o.q-(o.used||0)>=a.q);
       const best=c.filter(o=>o.q===a.q).length?c.filter(o=>o.q===a.q):c;
-      if(!best.length&&a.plan)a.st="wait";
-      else if(!best.length){a.st="none";a.near=co.filter(o=>!rel(o)&&(o.d>S||PK(o.code)!==a.sku)).filter(o=>/^LM|RS/.test(o.code));}
+      if(!best.length){a.st="none";a.near=co.filter(o=>!rel(o)&&(o.d>S||PK(o.code)!==a.sku)).filter(o=>/^LM|RS/.test(o.code));}
       else{const o=best.sort((p,q)=>Math.abs(new Date(p.d)-new Date(a.d))-Math.abs(new Date(q.d)-new Date(a.d)))[0];a.o=o;o.used=(o.used||0)+a.q;
         const got=ln.some(l=>l.in),stock=(dz[o.code]||0)-(claim[o.code]||0);
         if(o.d<=S)a.st="shipped";
@@ -968,7 +967,7 @@ function renderFresh(){
   const src=(l,x,t)=>`<span class="${x?"":"no"}"><b>${l}</b> ${x?t:"없음"}</span>`;
   $("#fsSrc").innerHTML=src("더존 재고",FD.dz,FD.dz&&fd(FD.dz.date)+" 자료")+src("라셀르 재고현황",FD.fac,FD.fac&&fd(FD.fac.date)+" 자료")+months.map(m=>src(+m.slice(5)+"월 출고현황",FD.ord[m],FD.ord[m]&&fd(FD.ord[m].date)+" 자료")).join("")+src("프레쉬타운 발주서",1,R.month+"월 출고예상")+(fsState?`<span class="no">${esc(fsState)}</span>`:"");
   const q=$("#fsQ").value.trim().toLowerCase(),base=R.rows.filter(r=>(V.all||r.active)&&(!q||(r.mem.join(" ")+" "+r.name).toLowerCase().includes(q))),c={short:0,fac:0,ok:0,idle:0};base.forEach(r=>c[r.key]++);
-  $("#fsCards").innerHTML=[["issue","확인 필요",c.short+c.fac,"r","부족 + 공장재고 사용"],["short","부족",c.short,"r","더존+공장도 모자람"],["fac","공장재고 사용",c.fac,"y","더존만으로 모자람"],["ok","충분",c.ok,"g","더존재고로 충분"],["idle","미동",c.idle,"n","재고만 있고 주문 없음"],["all","전체",base.length,"","표시 대상"]].map(x=>`<button type="button" data-flt="${x[0]}" class="k-${x[3]}" aria-pressed="${V.flt===x[0]}"><span>${x[1]}</span><b>${x[2]}</b><small>${x[4]}</small></button>`).join("");
+  $("#fsCards").innerHTML=[["all","전체",base.length,"","표시 대상"],["issue","확인 필요",c.short+c.fac,"r","부족 + 공장재고 사용"],["short","부족",c.short,"r","더존+공장도 모자람"],["fac","공장재고 사용",c.fac,"y","더존만으로 모자람"],["ok","충분",c.ok,"g","더존재고로 충분"],["idle","미동",c.idle,"n","재고만 있고 주문 없음"]].map(x=>`<button type="button" data-flt="${x[0]}" class="k-${x[3]}" aria-pressed="${V.flt===x[0]}"><span>${x[1]}</span><b>${x[2]}</b><small>${x[4]}</small></button>`).join("");
   document.querySelectorAll("#fsTools [data-sort]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.sort===V.sort));
   $("#fsAll").setAttribute("aria-pressed",V.all);$("#fsAll").textContent=V.all?"움직임 있는 SKU만 보기":"전체 SKU 보기";
   const ko={short:0,fac:1,ok:2,idle:3},rows=base.filter(r=>V.flt==="all"||(V.flt==="issue"?r.key==="short"||r.key==="fac":r.key===V.flt)).sort((a,b)=>V.sort==="xls"?a.i-b.i:ko[a.key]-ko[b.key]||(a.dep<0?99:a.dep)-(b.dep<0?99:b.dep)||a.i-b.i);
@@ -984,7 +983,7 @@ function renderFresh(){
 }
 const fsAdjHow=a=>[a.fs?"공장재고에서 "+fn(a.fs):"",a.fp?"생산예정에서 "+fn(a.fp):"",a.left?`<b class="neg">못 뺀 수량 ${fn(a.left)}</b>`:""].filter(Boolean).join(", ");
 const fsAdjSt=a=>{if(a.kind==="note")return "";const o=a.o,ot=o?`${fd(o.d)} ${esc(o.cust)} ${esc(o.code)} ${fn(o.q)}대`:"";
-  return a.st==="once"?`출고현황 ${ot}와 같은 건. 아직 더존에 안 들어와 주문에서는 다시 빼지 않음`:a.st==="in"?`출고현황 ${ot}와 같은 건. 이미 더존에 들어온 것으로 보고 이 주문은 더존재고에서 뺌`:a.st==="shipped"?`${ot} 이미 출고됨`:a.st==="wait"?`아직 주문 등록 전. ${esc(a.plan)}로 등록 예정${a.from?` (라셀르 ${esc(a.from)} 줄에도 적혀 있지만 한 번만 뺌)`:""}`:a.st==="many"?`맞는 주문이 여러 건이라 확인 필요 (${ot} 등). 주문도 그대로 뺌`:"출고현황에서 같은 주문을 못 찾음"+(a.near&&a.near.length?` (같은 거래처 다른 품번: ${a.near.slice(0,3).map(x=>fd(x.d)+" "+esc(x.code)+" "+fn(x.q)+"대").join(", ")})`:"");};
+  return a.st==="once"?`출고현황 ${ot}와 같은 건. 아직 더존에 안 들어와 주문에서는 다시 빼지 않음`:a.st==="in"?`출고현황 ${ot}와 같은 건. 이미 더존에 들어온 것으로 보고 이 주문은 더존재고에서 뺌`:a.st==="shipped"?`${ot} 이미 출고됨`:a.st==="many"?`맞는 주문이 여러 건이라 확인 필요 (${ot} 등). 주문도 그대로 뺌`:"출고현황에 아직 주문이 없음. 공장 쪽에서만 뺌"+(a.near&&a.near.length?` (같은 거래처 다른 품번: ${a.near.slice(0,3).map(x=>fd(x.d)+" "+esc(x.code)+" "+fn(x.q)+"대").join(", ")})`:"");};
 function fsPanels(R){const tb=(h,rows)=>`<div class="scroll"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   const chk=[];
   R.links.filter(a=>a.st==="none"||a.st==="many"||a.left).forEach(a=>chk.push(["메모 주문",esc(a.m)+" → "+esc(a.sku),esc(a.who)+" "+esc(a.ord)+" "+fn(a.q)+"대",fsAdjSt(a)]));
