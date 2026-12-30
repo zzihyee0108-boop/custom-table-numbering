@@ -180,7 +180,7 @@ tr.grp td{border-top:2px solid var(--ink)}
   </section>
 
   <section id="v-stock" hidden>
-    <div class="fsh"><div><h2>프레쉬타운 재고</h2><div id="fsSrc"></div></div><div class="fsb"><button class="btn pri" id="fsUp" hidden>엑셀 올리기</button><button class="btn" id="fsLogin">관리자 로그인 후 엑셀 올리기</button><input type="file" id="fsFile" accept=".xls,.xlsx,.xlsm" multiple hidden></div></div>
+    <div class="fsh"><div><h2>프레쉬타운 재고</h2><div id="fsSrc"></div></div><div class="fsb"><button class="btn pri" id="fsUp" hidden>자료 올리기</button><button class="btn" id="fsLogin">관리자 로그인 후 자료 올리기</button><input type="file" id="fsFile" accept=".xls,.xlsx,.xlsm,.pdf" multiple hidden></div></div>
     <div id="fsMsg"></div>
     <div class="fsempty" id="fsEmpty">재고 자료를 불러오는 중입니다…</div>
     <div id="fsBody" hidden>
@@ -829,7 +829,7 @@ const FR=(()=>{
   const HOL=new Set("2026-12-25 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-01 2027-05-03 2027-05-05 2027-05-13 2027-07-19 2027-08-16 2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27".split(" "));
   const work=(s,n)=>{let t=s;while(n>0){t=add(t,1);if(dow(t)%6&&!HOL.has(t))n--;}return t;};
   const LEAD=2; // 생산 시작일 → 입고까지 영업일. '재고 여분' 계산에만 쓴다
-  const nameDate=n=>{const m=String(n).match(/(?:^|\D)(\d{2})[.\-_ ]?(\d{2})[.\-_ ]?(\d{2})(?!\d)/);return m&&+m[2]>=1&&+m[2]<=12&&+m[3]>=1&&+m[3]<=31?iso("20"+m[1],m[2],m[3]):"";};
+  const nameDate=n=>{const m=String(n).match(/(?:^|\D)(?:20)?(\d{2})[.\-_ ]?(\d{2})[.\-_ ]?(\d{2})(?!\d)/);return m&&+m[2]>=1&&+m[2]<=12&&+m[3]>=1&&+m[3]<=31?iso("20"+m[1],m[2],m[3]):"";};
   const uniq=a=>[...new Set(a)];
 
   /* ---- 읽기 ---- */
@@ -864,6 +864,16 @@ const FR=(()=>{
     return rows.slice(hr+1).map(r=>[day(r[cD]),tx(r[cP]),num(r[cQ]),cK<0?"":tx(r[cK]).replace(/\(주\)|㈜/g,"").replace(/\([^)]*\)/g,"").replace(/-+$/,"").trim(),cM<0?"":tx(r[cM]).slice(0,60),tx(r[cO])]).filter(r=>r[0]&&r[1]&&r[2]);}
   function readErp(rows){const hr=head(rows,8,["품번","품명"]);if(hr<0)return null;const h=rows[hr].map(ns),cP=h.indexOf("품번"),cE=h.findIndex(x=>x.startsWith("기말재고"));if(cE<0)return null;const o={};
     rows.slice(hr+1).forEach(r=>{const p=tx(r[cP]);if(p&&!/^합\s*계$/.test(p))o[p]=(o[p]||0)+num(r[cE]);});return o;}
+  /* 생산일정 PDF. 글자 줄 → {월, 생산일·품목코드·수량}. 날짜마다 적힌 「요약」 합계와 맞지 않으면 쓰지 않는다 */
+  function readPlan(lines,name){let ym="",d="",hd="";const items=[],sum={};
+    for(const l of lines){let m;if(!ym&&/생산\s*일정/.test(l)&&(m=l.match(/(\d{2})\s*년\s*(\d{1,2})\s*월/))){ym=iso("20"+m[1],m[2],1).slice(0,7);m=l.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);if(m)hd=iso(+m[1]>+ym.slice(5)+6?+ym.slice(0,4)-1:ym.slice(0,4),m[1],m[2]);}
+      if((m=l.match(/(\d{2})-(\d{2})-(\d{2})\s*요약\s*(\d+)/))){sum[iso("20"+m[1],m[2],m[3])]=+m[4];continue;}
+      if((m=l.match(/^\s*(\d{2})-(\d{2})\s*\(/))&&ym)d=iso(ym.slice(0,4),m[1],m[2]);
+      if(d&&(m=l.match(/(DY[A-Z]*\d[A-Z0-9-]*(?:\([A-Z]+\))?)\s+(\d+)\s*$/)))items.push({d,c:m[1],q:+m[2]});}
+    if(!ym||!items.length)return null;const got={};items.forEach(x=>got[x.d]=(got[x.d]||0)+x.q);
+    const bad=uniq(Object.keys(got).concat(Object.keys(sum))).filter(k=>got[k]!==sum[k]);
+    if(bad.length)throw new Error("생산일정 합계가 맞지 않아 넣지 않았습니다 ("+bad.map(k=>+k.slice(5,7)+"/"+ +k.slice(8)+" 합계 "+(sum[k]||0)+", 읽은 수량 "+(got[k]||0)).join(", ")+")");
+    return{t:"plan",name,date:nameDate(name)||hd,month:ym,items};}
   /* 파일 하나 → 찾은 자료들 */
   function read(wb,name){const out=[],facs=[];let map=null,form=null;const fd=nameDate(name);
     for(const sn of wb.SheetNames){const g=grid(wb.Sheets[sn]);if(!g.rows.length)continue;let x;
@@ -881,6 +891,21 @@ const FR=(()=>{
   const fixCode=(ord,code)=>{const f=FIX_ORDER.find(x=>x.ord===ord&&x.code===code);return f?f.to:code;};
 
   /* ---- 계산 ---- */
+  /* 생산일은 생산일정 PDF만 믿는다(2026-12-30 JH: 엑셀의 생산날짜가 안 맞음).
+     PDF가 라셀르 엑셀보다 새것이면 그 달 수량과 날짜 모두 PDF, 엑셀이 더 새것이면 남은 수량은 엑셀, 날짜는 PDF의 뒤쪽 일정부터 맞춘다(앞쪽은 이미 생산된 것).
+     PDF에 없는 엑셀 생산분은 수량만 남기고 날짜는 미정(nd)으로 둔다. */
+  const PLAN_CODE={"DYLB15(DEEP)":"LTB-1524RS"}; // 분류표는 D800로 잇지만 엑셀의 LTB-1524R(DEEP)과 같은 물량
+  function applyPlan(fac,plan,key){const months=(plan&&plan.months)||{},ms=Object.keys(months);if(!fac||!ms.length)return{items:fac?fac.items:[],lost:[]};
+    const items=fac.items.map(x=>({...x,prod:x.prod.map(y=>({...y,nd:1}))})),lost=[];
+    ms.forEach(mo=>{const P={},p=months[mo],newer=p.date>fac.date;p.items.forEach(y=>{const k=PLAN_CODE[y.c]||key(y.c);if(!k)lost.push(y);else(P[k]=P[k]||[]).push({d:y.d,q:y.q,c:y.c});});
+      Object.keys(P).forEach(k=>{const its=items.filter(x=>key(x.m)===k),xs=[].concat(...its.map(x=>x.prod.filter(y=>y.d.slice(0,7)===mo).map(y=>({x,y})))),xq=xs.reduce((t,a)=>t+a.y.q,0);
+        let list=P[k].sort((a,b)=>a.d.localeCompare(b.d)),left=xq;
+        if(!newer){const o=[];for(let i=list.length-1;i>=0&&left>0;i--){const q=Math.min(left,list[i].q);o.unshift({...list[i],q});left-=q;}list=o;}
+        if(newer&&!its.length){items.push({m:(fac.models||[]).find(m=>key(m)===k)||k,kind:"done",stock:0,prod:list.map(y=>({d:y.d,q:y.q})),memos:[],texts:[]});return;}
+        const cap=its.map(x=>xs.filter(a=>a.x===x).reduce((t,a)=>t+a.y.q,0));its.forEach(x=>{x.prod=x.prod.filter(y=>y.d.slice(0,7)!==mo);});
+        list.forEach(y=>{let q=y.q;its.forEach((x,i)=>{const last=newer&&i===its.length-1,n=last?q:Math.min(q,cap[i]);if(n>0){x.prod.push({d:y.d,q:n});cap[i]-=n;q-=n;}});});
+        if(!newer&&left>0)its.forEach((x,i)=>{if(cap[i]>0)x.prod.push({d:mo+"-01",q:cap[i],nd:1});});});});
+    return{items,lost};}
   const coKey=t=>String(t||"").replace(/\(주\)|㈜|주식회사|\([^)]*\)/g,"").replace(/[^0-9A-Za-z가-힣]/g,"").toUpperCase();
   const sameCo=(who,o)=>{const b=coKey(o.cust)+"|"+coKey(o.memo);return String(who).split(/[-_\/,]/).map(coKey).some(a=>a.length>1&&b.includes(a));};
   function compute(D,ctx){
@@ -895,9 +920,11 @@ const FR=(()=>{
     const mine=orders.filter(o=>set.has(o.code)),un={};orders.forEach(o=>{if(!set.has(o.code)){const u=un[o.code]=un[o.code]||{code:o.code,q:0,list:[]};u.q+=o.q;u.list.push(o);}});
     const R={};sku.forEach(s=>{if(PK(s.code)===s.code){const mem=groups[s.code]||[s.code];R[s.code]={...s,mem,fc:0,erp:mem.reduce((t,c)=>t+(dz[c]||0),0),raw:0,F:0,prod:[],models:[],own:false,adj:[],orders:[],carry:[]};}});
     sku.forEach(s=>{R[PK(s.code)].fc+=s.fc;});mine.forEach(o=>R[PK(o.code)].orders.push(o));
+    const pk0=m=>{const c=(map[m]||[]).filter(x=>set.has(x));return c.length?c[c.length-1]:set.has(m)?m:"";},PL=applyPlan(D.fac,D.plan,pk0),rest=D.plan&&D.plan.rest, /* PDF보다 앞선 달의 남은 생산분을 언제 입고로 볼지 JH가 알려준 날. 그날이 지나면 다시 미정 */
+      planMs=Object.keys((D.plan&&D.plan.months)||{}).sort();
     const unmapped=[],conflicts=[],renamed=[],notes=[],links=[];
     ((D.fac&&D.fac.models)||[]).forEach(m=>{const p=pick(m);if(p)R[p.sku].own=true;});
-    ((D.fac&&D.fac.items)||[]).forEach(x=>{const p=pick(x.m),act=x.stock||x.prod.length;
+    PL.items.forEach(x=>{const p=pick(x.m),act=x.stock||x.prod.length;
       if(!p){if(act||x.memos.length)unmapped.push(x);return;}const r=R[p.sku];r.raw+=x.stock;if(act)r.models.push(x.m);if(act&&x.m!==p.sku)renamed.push([x.m,p.sku]);if(act&&p.alt.length)conflicts.push([x.m,p.sku,p.alt]);
       let stock=x.stock;const prod=x.prod.map(y=>({...y})).sort((a,b)=>(a.d||"9").localeCompare(b.d||"9"));
       const fromProd=n=>{let t=0;prod.forEach(y=>{const k=Math.min(y.q,n-t);y.q-=k;t+=k;});return t;},fromStock=n=>{const k=Math.max(0,Math.min(stock,n));stock-=k;return k;};
@@ -907,7 +934,7 @@ const FR=(()=>{
         if(/특주상판|폐기/.test(t)){const q=+n[1],fp=fromProd(q),fs=fromStock(q-fp);r.adj.push({m:x.m,sku:p.sku,kind:"note",q,fs,fp,left:q-fs-fp,d:"",who:t,ord:""});}
         else if(/수리품/.test(t)){const q=+n[1],fs=fromStock(q);r.adj.push({m:x.m,sku:p.sku,kind:"note",q,fs,fp:0,left:q-fs,d:"",who:t,ord:""});} // 2026-12-28 JH: 수리품은 현재고에서 뺀다
         else notes.push({m:x.m,sku:p.sku,t});});
-      r.F+=stock;prod.forEach(y=>{if(y.q>0)r.prod.push({d:y.d,q:y.q,m:x.m});});});
+      r.F+=stock;prod.forEach(y=>{if(y.q>0)r.prod.push({d:y.d,q:y.q,m:x.m,nd:y.nd,in:y.nd&&y.d&&rest&&y.d.slice(0,7)<rest.before&&T<=rest.in?rest.in:""});});});
     /* 메모와 출고현황 주문 짝짓기: 같은 몸체를 쓰는 품번 + 같은 거래처. 날짜는 서로 다를 수 있어 앞뒤로 넓게 본다.
        아직 더존에 안 들어온 건은 공장 쪽에서 이미 뺐으니 주문에서 다시 빼지 않고, 이미 들어온 건은 더존재고를 쓰는 주문이므로 그대로 뺀다. */
     const claim={}; // 같은 더존재고를 두 메모의 입고 근거로 쓰지 않게
@@ -935,14 +962,14 @@ const FR=(()=>{
       after.filter(o=>o.d>=T).forEach(o=>{conf[wi(o.d)]+=net(o);full[wi(o.d)]+=o.q;});r.carry.filter(o=>o.d>=T).forEach(o=>{conf[wi(o.d)]+=o.q;full[wi(o.d)]+=o.q;});
       const tot=[],only=[];W.forEach((w,k)=>{cum+=conf[k];fcum+=full[k];tot.push(r.erp+r.F-cum);only.push(r.erp-fcum);});
       const left=r.erp-pre,dzNow=Math.max(0,left),facNow=r.F+Math.min(0,left),byD={};let plan=0,arrive=0;
-      const floor=work(facDate||S,1);r.prod.forEach(p=>{plan+=p.q;byD[p.d]=(byD[p.d]||0)+p.q;if(!p.d){later+=p.q;return;}let a=work(p.d,LEAD);if(a<floor)a=floor;if(a>end){later+=p.q;return;}arrive+=p.q;inc[wi(a)]+=p.q;});
+      const floor=work(facDate||S,1);r.prod.forEach(p=>{plan+=p.q;const dk=p.in?p.in+"i":p.nd?"":p.d;byD[dk]=(byD[dk]||0)+p.q;if(p.in&&p.in<=end){arrive+=p.q;inc[wi(p.in)]+=p.q;return;}if(p.nd&&p.d&&p.d<=end){arrive+=p.q;inc[W.length-1]+=p.q;return;}if(!p.d||p.nd){later+=p.q;return;}let a=work(p.d,LEAD);if(a<floor)a=floor;if(a>end){later+=p.q;return;}arrive+=p.q;inc[wi(a)]+=p.q;});
       const win=r.orders.filter(o=>o.d>=T&&o.d<=end).reduce((t,o)=>t+o.q,0),month=r.orders.filter(o=>o.d.slice(0,7)===fmKey).reduce((t,o)=>t+o.q,0);
       const dep=tot.findIndex(v=>v<0),dzDep=only.findIndex(v=>v<0),carry=r.carry.reduce((t,o)=>t+o.q,0);
       let diff=null;if(prevKey){const same=d=>d>=T&&d<=end&&prevM.includes(d.slice(0,7));diff=0;r.orders.forEach(o=>{if(same(o.d))diff+=o.q;});r.mem.forEach(c=>{const q=hist[prevKey].q[c]||{};for(const d in q)if(same(d))diff-=q[d];});}
       const key=dep>=0?"short":dzDep>=0?"fac":!win&&!month&&!r.fc&&!carry?"idle":"ok";let acc=0;
-      return{...r,dz:dzNow,fac:facNow,total:dzNow+facNow,pre,plan,prodList:Object.keys(byD).sort().map(d=>({d,q:byD[d]})),win,month,carryQ:carry,exQ:after.reduce((t,o)=>t+(o.d>=T?o.ex:0),0),bodyQ:after.reduce((t,o)=>t+(o.toBody||0),0),diff,conf,tot,only,withProd:tot.map((v,k)=>v+(acc+=inc[k])),spare:tot[tot.length-1]+arrive,later,dep,dzDep,key,active:!!(r.erp||r.F||plan||win||month||r.fc||carry)};
+      return{...r,dz:dzNow,fac:facNow,total:dzNow+facNow,pre,plan,prodList:Object.keys(byD).sort((a,b)=>(a||"9").localeCompare(b||"9")).map(d=>({d:d.slice(0,10),in:d.length>10,q:byD[d]})),win,month,carryQ:carry,exQ:after.reduce((t,o)=>t+(o.d>=T?o.ex:0),0),outQ:r.orders.filter(o=>o.d>=T&&o.d<=S).reduce((t,o)=>t+o.q,0),bodyQ:after.reduce((t,o)=>t+(o.toBody||0),0),diff,conf,tot,only,withProd:tot.map((v,k)=>v+(acc+=inc[k])),spare:tot[tot.length-1]+arrive,later,dep,dzDep,key,active:!!(r.erp||r.F||plan||win||month||r.fc||carry)};
     });
-    return{rows,W,T,end,S,facDate,month:D.form.month,fmKey,prevKey,adjs:[].concat(...rows.map(r=>r.adj)),links,notes,unmapped,conflicts,renamed,unknown:Object.values(un).map(u=>({...u,list:u.list.filter(o=>o.d>S)})).map(u=>({...u,q:u.list.reduce((t,o)=>t+o.q,0)})).filter(u=>u.q)};
+    return{rows,W,T,end,S,facDate,planMs,planLost:PL.lost,month:D.form.month,fmKey,prevKey,adjs:[].concat(...rows.map(r=>r.adj)),links,notes,unmapped,conflicts,renamed,unknown:Object.values(un).map(u=>({...u,list:u.list.filter(o=>o.d>S)})).map(u=>({...u,q:u.list.reduce((t,o)=>t+o.q,0)})).filter(u=>u.q)};
   }
   /* 올린 자료 → 저장할 모양. 발주서에 없는 우리 다른 제품은 저장하지 않는다 */
   function trim(x,form,models){const keep=new Set(form.data.map(r=>r[0]));Object.values(form.map||{}).forEach(a=>a.forEach(c=>keep.add(c)));(models||[]).forEach(m=>{if(/^LM/.test(m.model))keep.add(m.model);});const ok=c=>keep.has(c)||/^LM[A-Z]*-\d+[A-Z]*S/.test(c);
@@ -950,12 +977,12 @@ const FR=(()=>{
     if(x.t==="ord")return{...x,rows:x.rows.filter(r=>ok(r[1]))};return x;}
   /* 전일 대비용: 그날 자료의 품번별·날짜별 주문 수량 */
   function dayQty(ord){const q={};Object.values(ord).forEach(o=>o.rows.forEach(r=>{const c=fixCode(r[5],r[1]),x=q[c]=q[c]||{};x[r[0]]=(x[r[0]]||0)+r[2];}));return{m:Object.keys(ord).sort(),q};}
-  return{read,compute,trim,dayQty,today,winEnd,add};
+  return{read,readPlan,compute,trim,dayQty,today,winEnd,add};
 })();
 const FST={short:["■ 부족","r"],fac:["▲ 공장재고 사용","y"],ok:["● 충분","g"],idle:["◆ 미동","n"]};
 let FD=null,fsState="",fsAt=null,fsView={flt:"issue",sort:"risk",all:false},fsRes=null;
 const LSF={get(){try{return JSON.parse(localStorage.getItem("chaebeon-fresh")||"{}");}catch(e){return{};}},put(o){localStorage.setItem("chaebeon-fresh",JSON.stringify(o));}};
-function fsUnpack(docs){const D={ord:{},hist:{}};docs.forEach(({id,d})=>{if(id==="fresh-form")D.form=d;else if(id==="fresh-fac")D.fac=d;else if(id==="fresh-dz")D.dz=d;else if(id==="fresh-hist")D.hist=d.days||{};else if(/^fresh-ord-/.test(id))D.ord[id.slice(10)]=d;});D.ordDate=Object.values(D.ord).map(o=>o.date).sort().pop()||"";return D;}
+function fsUnpack(docs){const D={ord:{},hist:{}};docs.forEach(({id,d})=>{if(id==="fresh-form")D.form=d;else if(id==="fresh-fac")D.fac=d;else if(id==="fresh-dz")D.dz=d;else if(id==="fresh-plan")D.plan=d;else if(id==="fresh-hist")D.hist=d.days||{};else if(/^fresh-ord-/.test(id))D.ord[id.slice(10)]=d;});D.ordDate=Object.values(D.ord).map(o=>o.date).sort().pop()||"";return D;}
 async function fsDocs(){if(mode==="db"){const s=await retry(()=>db.collection("drawings").where("key","==","fresh").get());return s.docs.map(x=>({id:x.id,d:x.data()}));}return Object.entries(LSF.get()).map(([id,d])=>({id,d}));}
 let fsBusy=null;
 function loadFresh(){if(mode==="loading")return;if(!fsBusy)fsBusy=pullFresh().finally(()=>{fsBusy=null;});return fsBusy;}
@@ -970,10 +997,10 @@ function renderFresh(){
   if($("#v-stock").hidden)return;
   $("#fsUp").hidden=!isAdmin();$("#fsLogin").hidden=isAdmin();
   const has=FD&&FD.form,box=$("#fsBody"),emp=$("#fsEmpty");box.hidden=!has;emp.hidden=!!has;
-  if(!has){$("#fsSrc").innerHTML="";emp.textContent=fsState||(FD?"아직 올린 자료가 없습니다. 프레쉬타운 발주서, 라셀르 재고현황, 더존 재고, 출고현황(이번 달·다음 달) 엑셀을 한 번에 골라 올려 주세요.":"재고 자료를 불러오는 중입니다…");return;}
+  if(!has){$("#fsSrc").innerHTML="";emp.textContent=fsState||(FD?"아직 올린 자료가 없습니다. 프레쉬타운 발주서, 라셀르 재고현황, 더존 재고, 출고현황(이번 달·다음 달) 엑셀과 생산일정 PDF를 한 번에 골라 올려 주세요.":"재고 자료를 불러오는 중입니다…");return;}
   const R=fsRes=FR.compute(FD,{models:MODELS,lines:fsLines()}),V=fsView,months=[R.T.slice(0,7),R.end.slice(0,7)];
   const src=(l,x,t)=>`<span class="${x?"":"no"}"><b>${l}</b> ${x?t:"없음"}</span>`;
-  $("#fsSrc").innerHTML=src("더존 재고",FD.dz,FD.dz&&fd(FD.dz.date)+" 자료")+src("라셀르 재고현황",FD.fac,FD.fac&&fd(FD.fac.date)+" 자료")+months.map(m=>src(+m.slice(5)+"월 출고현황",FD.ord[m],FD.ord[m]&&fd(FD.ord[m].date)+" 자료")).join("")+src("프레쉬타운 발주서",1,R.month+"월 출고예상")+(fsState?`<span class="no">${esc(fsState)}</span>`:"");
+  $("#fsSrc").innerHTML=src("더존 재고",FD.dz,FD.dz&&fd(FD.dz.date)+" 자료")+src("라셀르 재고현황",FD.fac,FD.fac&&fd(FD.fac.date)+" 자료")+R.planMs.map(m=>src(+m.slice(5)+"월 생산일정",1,fd(FD.plan.months[m].date)+" 자료")).join("")+months.map(m=>src(+m.slice(5)+"월 출고현황",FD.ord[m],FD.ord[m]&&fd(FD.ord[m].date)+" 자료")).join("")+src("프레쉬타운 발주서",1,R.month+"월 출고예상")+(fsState?`<span class="no">${esc(fsState)}</span>`:"");
   const q=$("#fsQ").value.trim().toLowerCase(),base=R.rows.filter(r=>(V.all||r.active)&&(!q||(r.mem.join(" ")+" "+r.name).toLowerCase().includes(q))),c={short:0,fac:0,ok:0,idle:0};base.forEach(r=>c[r.key]++);
   $("#fsCards").innerHTML=[["all","전체",base.length,"","표시 대상"],["issue","확인 필요",c.short+c.fac,"r","부족 + 공장재고 사용"],["short","부족",c.short,"r","더존+공장도 모자람"],["fac","공장재고 사용",c.fac,"y","더존만으로 모자람"],["ok","충분",c.ok,"g","더존재고로 충분"],["idle","미동",c.idle,"n","재고만 있고 주문 없음"]].map(x=>`<button type="button" data-flt="${x[0]}" class="k-${x[3]}" aria-pressed="${V.flt===x[0]}"><span>${x[1]}</span><b>${x[2]}</b><small>${x[4]}</small></button>`).join("");
   document.querySelectorAll("#fsTools [data-sort]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.sort===V.sort));
@@ -986,7 +1013,7 @@ function renderFresh(){
   const sum=(r,k)=>r.adj.reduce((t,a)=>t+a[k],0),td=(l,h,cl)=>`<td data-l="${l}"${cl?` class="${cl}"`:""}>${h}</td>`,dash='<i class="m">–</i>';
   $("#fsT tbody").innerHTML=rows.map(r=>{const fs=sum(r,"fs"),fp=sum(r,"fp");
     return `<tr data-c="${esc(r.code)}" tabindex="0">`+td("구분",esc(r.group),"l g x")+td("SKU",`<b>${esc(r.code)}</b><small>${esc(r.name)}</small>${r.mem.length>1?`<small>${r.mem.slice(1).map(esc).join(", ")} 합산</small>`:""}`,"l s")+td("더존재고",fn(r.dz))+td("공장재고",fn(r.fac)+(fs?`<small>메모 −${fn(fs)}</small>`:""),r.fac<0?"neg":"")+td("합계",`<b>${fn(r.total)}</b>`,"x")
-      +td("생산예정",(r.prodList.map(p=>`<span class="nw">${p.d?fd(p.d):"날짜 없음"} · ${fn(p.q)}대</span>`).join(" ")||dash)+(fp?`<small>메모 −${fn(fp)}</small>`:""),"p")+td("주문확정",`<b>${fn(r.win)}</b>`+(r.exQ?`<small>이미 뺌 ${fn(r.exQ)}</small>`:"")+(r.carryQ?`<small>몸체 +${fn(r.carryQ)}</small>`:""))+td("전일 대비",r.diff==null?dash:r.diff>0?`<b class="up">+${fn(r.diff)}</b>`:r.diff<0?`<b class="dn">${fn(r.diff)}</b>`:'<i class="m">0</i>',"x")+td("출고예상",fn(r.fc)+`<small>확정 ${fn(r.month)}</small>`,"x")
+      +td("생산예정",(r.prodList.map(p=>`<span${p.in?"":' class="nw"'}>${p.d?fd(p.d)+(p.in?" 입고":""):"미정"} · ${fn(p.q)}대</span>`).join(" ")||dash)+(fp?`<small>메모 −${fn(fp)}</small>`:""),"p")+td("주문확정",`<b>${fn(r.win)}</b>`+(r.exQ?`<small>이미 뺌 ${fn(r.exQ)}</small>`:"")+(r.outQ?`<small>오늘 출고 ${fn(r.outQ)}</small>`:"")+(r.carryQ?`<small>몸체 +${fn(r.carryQ)}</small>`:""))+td("전일 대비",r.diff==null?dash:r.diff>0?`<b class="up">+${fn(r.diff)}</b>`:r.diff<0?`<b class="dn">${fn(r.diff)}</b>`:'<i class="m">0</i>',"x")+td("출고예상",fn(r.fc)+`<small>확정 ${fn(r.month)}</small>`,"x")
       +td("판정",`<span class="pill k-${FST[r.key][1]}">${FST[r.key][0]}</span>`,"x")+td("소진 주차",r.dep>=0?`<b class="neg nw">${fsWk(R,r.dep).join("")}</b>`:r.dzDep>=0?`<small>더존만으로는</small><span class="nw">${fsWk(R,r.dzDep).join("")}</span>`:dash,"x")
       +r.tot.map((v,k)=>td(fsWk(R,k).join(""),fn(v),"w x"+(v<0?" lo":""))).join("")+td("재고 여분",`<b>${fn(r.spare)}</b>`,"x"+(r.spare<0?" lo":""))+td("사용가능재고",`<b>${fn(r.tot[r.tot.length-1])}</b>`,"mo k-"+FST[r.key][1])+"</tr>";}).join("")||`<tr><td class="none" colspan="${13+R.W.length}">해당하는 SKU가 없습니다.</td></tr>`;
   $("#fsPanels").innerHTML=fsPanels(R);
@@ -999,31 +1026,42 @@ function fsPanels(R){const tb=(h,rows)=>`<div class="scroll"><table><thead><tr>$
   R.links.filter(a=>a.st==="none"||a.st==="many"||a.left).forEach(a=>chk.push(["메모 주문",esc(a.m)+" → "+esc(a.sku),esc(a.who)+" "+esc(a.ord)+" "+fn(a.q)+"대",fsAdjSt(a)]));
   R.notes.forEach(n=>chk.push(["빼지 않은 메모",esc(n.m)+" → "+esc(n.sku),esc(n.t),"수량이 적혀 있지만 뺄 기준이 없어 그대로 둠"]));
   R.unmapped.forEach(x=>chk.push(["연결 안 된 공장 모델",esc(x.m),`현재고 ${fn(x.stock)} · 생산 ${fn(x.prod.reduce((t,p)=>t+p.q,0))}`,"발주서와 분류표에 없어 표에 넣지 않음"]));
+  R.planLost.forEach(x=>chk.push(["연결 안 된 생산일정",esc(x.c),fd(x.d)+" "+fn(x.q)+"대","분류표에 없어 표에 넣지 않음"]));
   R.unknown.forEach(u=>chk.push(["발주서에 없는 주문 품번",esc(u.code),fn(u.q)+"대",u.list.slice(0,4).map(o=>fd(o.d)+" "+esc(o.cust)).join(", ")]));
   R.conflicts.forEach(x=>chk.push(["분류표에 두 번 적힘",esc(x[0]),"→ "+esc(x[1])+"로 계산",esc(x[2].join(", "))+"로도 적혀 있음"]));
   return `<details ${chk.length&&!matchMedia("(max-width:760px)").matches?"open":""}><summary>확인이 필요한 항목 ${chk.length}건</summary>${chk.length?tb(["종류","품번","내용","처리"],chk):"<p>없습니다.</p>"}</details>
   <details><summary>라셀르 메모로 뺀 내역 ${R.adjs.length}건</summary>${R.adjs.length?tb(["공장 모델","SKU","거래처 · 오더번호","뺀 수량","출고현황과 비교"],R.adjs.map(a=>[esc(a.m),esc(a.sku),esc(a.who)+(a.ord?" · "+esc(a.ord):""),fsAdjHow(a),fsAdjSt(a)])):"<p>없습니다.</p>"}</details>
   <details><summary>공장 모델과 우리 품번 연결 ${R.renamed.length}건</summary>${tb(["공장 모델","SKU"],R.renamed.map(x=>x.map(esc)))}</details>
-  <details><summary>계산 방법</summary><ul><li>더존재고: ${fd(R.S)} 더존 재고에서 그 뒤 오늘 전까지 나간 주문을 뺀 수량입니다.</li><li>공장재고: 라셀르 현재고에서 메모 수량을 뺀 수량입니다. 더존재고와 따로 셉니다.</li><li>주차별 재고: 더존재고 + 공장재고 − 주문확정. 칸 제목은 그 칸이 담는 기간이고(일요일~토요일, 첫 칸은 오늘부터) 숫자는 그 기간이 끝날 때 남는 재고입니다. 생산예정은 더하지 않습니다.</li><li>재고 여분: 더존재고 + 공장재고 + ${fd(R.end)}까지 들어올 생산예정 − 주문확정. 생산예정은 시작일에서 쉬는 날을 뺀 2일 뒤 들어온다고 봅니다.</li><li>전일 대비: 바로 앞 날짜 출고현황과 같은 기간의 주문확정을 비교합니다.</li><li>판정: 충분은 더존재고만으로 됨, 공장재고 사용은 더존만으로 모자람, 부족은 공장재고까지 써도 모자람, 미동은 재고만 있고 주문이 없음입니다.</li><li>몸체 품번: 분류표와 관리자 탭의 사용몸체로 연결합니다. 자기 이름의 공장재고가 없는 주문형 품번은 더존재고로 모자란 만큼 몸체 재고에서 뺍니다.</li></ul></details>`;}
+  <details><summary>계산 방법</summary><ul><li>더존재고: ${fd(R.S)} 더존 재고에서 그 뒤 오늘 전까지 나간 주문을 뺀 수량입니다.</li><li>공장재고: 라셀르 현재고에서 메모 수량을 뺀 수량입니다. 더존재고와 따로 셉니다.</li><li>주차별 재고: 더존재고 + 공장재고 − 주문확정. 칸 제목은 그 칸이 담는 기간이고(일요일~토요일, 첫 칸은 오늘부터) 숫자는 그 기간이 끝날 때 남는 재고입니다. 생산예정은 더하지 않습니다.</li><li>재고 여분: 더존재고 + 공장재고 + ${fd(R.end)}까지 들어올 생산예정 − 주문확정. 생산예정은 시작일에서 쉬는 날을 뺀 2일 뒤 들어온다고 봅니다.</li><li>생산일: 라셀르 생산일정 PDF의 날짜만 씁니다. 엑셀에 적힌 생산일은 쓰지 않고, PDF에 없는 생산분은 수량만 넣고 날짜 미정으로 둡니다. 재고 여분에는 날짜 미정 수량도 들어갑니다.</li><li>전일 대비: 바로 앞 날짜 출고현황과 같은 기간의 주문확정을 비교합니다.</li><li>판정: 충분은 더존재고만으로 됨, 공장재고 사용은 더존만으로 모자람, 부족은 공장재고까지 써도 모자람, 미동은 재고만 있고 주문이 없음입니다.</li><li>몸체 품번: 분류표와 관리자 탭의 사용몸체로 연결합니다. 자기 이름의 공장재고가 없는 주문형 품번은 더존재고로 모자란 만큼 몸체 재고에서 뺍니다.</li></ul></details>`;}
 function openFresh(code){const R=fsRes,r=R&&R.rows.find(x=>x.code===code);if(!r)return;const tb=(h,rows)=>`<table><thead><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.map(a=>`<tr>${a.map(x=>`<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
-  const os=r.orders.filter(o=>o.d>R.S&&o.d<=R.end).concat(r.carry.map(o=>({...o,ex:0,via:1}))).sort((a,b)=>a.d.localeCompare(b.d));
+  const os=r.orders.filter(o=>(o.d>R.S||o.d>=R.T)&&o.d<=R.end).concat(r.carry.map(o=>({...o,ex:0,via:1}))).sort((a,b)=>a.d.localeCompare(b.d));
   $("#fsDlgB").innerHTML=`<h2>${esc(r.code)}</h2><p class="m">${esc(r.name)} · ${esc(r.group)}${r.mem.length>1?" · "+r.mem.map(esc).join(" + "):""}</p>
   <p><span class="pill k-${FST[r.key][1]}">${FST[r.key][0]}</span></p>
-  <ul><li>더존재고 <b>${fn(r.dz)}</b> (${fd(R.S)} 재고 ${fn(r.erp)}${r.pre?", 그 뒤 나간 주문 "+fn(r.pre):""})</li><li>공장재고 <b>${fn(r.fac)}</b> (${R.facDate?fd(R.facDate)+" ":""}현재고 ${fn(r.raw)}${r.raw-r.F?", 메모로 −"+fn(r.raw-r.F):""})${r.models.length?" · 공장 모델 "+r.models.map(esc).join(", "):""}</li><li>주문확정 <b>${fn(r.win)}</b> · ${R.month}월 출고예상 <b>${fn(r.fc)}</b> · ${R.month}월 확정 <b>${fn(r.month)}</b></li><li>사용가능재고 <b>${fn(r.tot[r.tot.length-1])}</b> (더존재고 + 공장재고 − 주문확정, 생산예정 제외)</li>${r.bodyQ?`<li>더존재고로 모자란 ${fn(r.bodyQ)}대는 몸체 ${esc(r.body)} 재고에서 뺌</li>`:""}</ul>
+  <ul><li>더존재고 <b>${fn(r.dz)}</b> (${fd(R.S)} 재고 ${fn(r.erp)}${r.pre?", 그 뒤 나간 주문 "+fn(r.pre):""})</li><li>공장재고 <b>${fn(r.fac)}</b> (${R.facDate?fd(R.facDate)+" ":""}현재고 ${fn(r.raw)}${r.raw-r.F?", 메모로 −"+fn(r.raw-r.F):""})${r.models.length?" · 공장 모델 "+r.models.map(esc).join(", "):""}</li><li>주문확정 <b>${fn(r.win)}</b> · ${R.month}월 출고예상 <b>${fn(r.fc)}</b> · ${R.month}월 확정 <b>${fn(r.month)}</b></li><li>사용가능재고 <b>${fn(r.tot[r.tot.length-1])}</b> (더존재고 + 공장재고 − 주문확정${r.outQ?"(더존재고에서 이미 빠진 오늘 출고분 제외)":""}, 생산예정 제외)</li>${r.bodyQ?`<li>더존재고로 모자란 ${fn(r.bodyQ)}대는 몸체 ${esc(r.body)} 재고에서 뺌</li>`:""}</ul>
   <h3>주차별 재고</h3>${tb(["주차","주문","더존+공장","생산 반영"],R.W.map((w,k)=>[fsWk(R,k).join(""),fn(r.conf[k]),`<b class="${r.tot[k]<0?"neg":""}">${fn(r.tot[k])}</b>`,fn(r.withProd[k])]))}
-  <h3>주문확정 내역</h3>${os.length?tb(["출고일","거래처","품번","수량","비고"],os.map(o=>[fd(o.d),esc(o.cust)+`<small>${esc(o.ord)}</small>`,esc(o.code),fn(o.q),o.was?"출고현황에는 "+esc(o.was)+". 라셀르 메모 기준으로 계산":o.via?"몸체 재고 사용":o.ex?"공장 쪽에서 이미 뺌":o.toBody?"몸체 재고 "+fn(o.toBody)+"대 사용":""])):'<p class="m">없습니다.</p>'}
-  <h3>생산예정</h3>${r.prod.length?tb(["생산일","수량","공장 모델"],r.prod.map(p=>[p.d?fd(p.d):"날짜 없음",fn(p.q),esc(p.m)])):'<p class="m">없습니다.</p>'}
+  <h3>주문확정 내역</h3>${os.length?tb(["출고일","거래처","품번","수량","비고"],os.map(o=>[fd(o.d),esc(o.cust)+`<small>${esc(o.ord)}</small>`,esc(o.code),fn(o.q),o.d<=R.S?"더존재고에서 이미 빠짐":o.was?"출고현황에는 "+esc(o.was)+". 라셀르 메모 기준으로 계산":o.via?"몸체 재고 사용":o.ex?"공장 쪽에서 이미 뺌":o.toBody?"몸체 재고 "+fn(o.toBody)+"대 사용":""])):'<p class="m">없습니다.</p>'}
+  <h3>생산예정</h3>${r.prod.length?tb(["생산일","수량","공장 모델"],r.prod.map(p=>[p.in?fd(p.in)+" 입고 예정":p.d&&!p.nd?fd(p.d):"날짜 미정",fn(p.q),esc(p.m)])):'<p class="m">없습니다.</p>'}
   ${r.adj.length?"<h3>라셀르 메모로 뺀 내역</h3>"+tb(["거래처 · 오더번호","뺀 수량","출고현황과 비교"],r.adj.map(a=>[esc(a.who)+(a.ord?" · "+esc(a.ord):""),fsAdjHow(a),fsAdjSt(a)])):""}`;
   $("#fsDlg").showModal();$("#fsDlg").scrollTop=0;}
-async function uploadFresh(files){const m=$("#fsMsg"),T=FR.today(),NM={form:"프레쉬타운 발주서",fac:"라셀르 재고현황",dz:"더존 재고",ord:"출고현황"};
+/* PDF 글자를 같은 높이끼리 한 줄로 모은다 */
+async function pdfLines(file){const L=await pdfLib(),pdf=await L.getDocument({data:await file.arrayBuffer()}).promise,out=[];
+  for(let p=1;p<=pdf.numPages;p++){const c=await(await pdf.getPage(p)).getTextContent(),it=c.items.filter(i=>i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],w:i.width})).sort((a,b)=>b.y-a.y),rows=[];
+    it.forEach(i=>{const r=rows[rows.length-1];if(r&&Math.abs(r.y-i.y)<3)r.a.push(i);else rows.push({y:i.y,a:[i]});});
+    rows.forEach(r=>{let t="",e=null;r.a.sort((a,b)=>a.x-b.x).forEach(i=>{t+=(e!==null&&i.x-e>1.5?" ":"")+i.s;e=i.x+i.w;});out.push(t);});}
+  return out;}
+async function uploadFresh(files){const m=$("#fsMsg"),T=FR.today(),NM={form:"프레쉬타운 발주서",fac:"라셀르 재고현황",dz:"더존 재고",ord:"출고현황",plan:"생산일정"};
   try{msg(m,"ok","읽는 중… "+files.length+"개 파일");await xlsxTool();
     const cur=fsUnpack(await fsDocs()),found=[],log=[];
-    for(const f of files){let got=[];try{got=FR.read(XLSX.read(await f.arrayBuffer(),{type:"array",cellFormula:true}),f.name);}catch(e){log.push("✕ "+f.name+": 열 수 없는 파일입니다");continue;}
+    for(const f of files){let got=[];if(/\.pdf$/i.test(f.name)){try{const x=FR.readPlan(await pdfLines(f),f.name);if(x)found.push(x);else log.push("✕ "+f.name+": 라셀르 생산일정 PDF가 아닙니다");}catch(e){log.push("✕ "+f.name+": "+(e.message||"읽지 못했습니다"));}continue;}
+      try{got=FR.read(XLSX.read(await f.arrayBuffer(),{type:"array",cellFormula:true}),f.name);}catch(e){log.push("✕ "+f.name+": 열 수 없는 파일입니다");continue;}
       if(!got.length)log.push("✕ "+f.name+": 네 가지 자료 중 어느 것도 찾지 못했습니다");found.push(...got);}
     const put={},form=found.filter(x=>x.t==="form").sort((a,b)=>a.date.localeCompare(b.date)).pop()||cur.form;
     if(!form)throw new Error("처음에는 프레쉬타운 발주서도 함께 올려 주세요. SKU 목록과 분류표를 거기서 읽습니다.");
     const pickNew=(id,x,old,label)=>{const now=put[id]||old;if(x.date>FR.add(T,1)){log.push("✕ "+x.name+": 날짜가 오늘보다 뒤라 넣지 않았습니다");return;}if(!x.date)x.date=T;if(now&&now.date>x.date){log.push("– "+x.name+": 더 최신인 "+fd(now.date)+" 자료가 있어 건너뜀");return;}put[id]=x;log.push("✓ "+label+" "+fd(x.date)+" 자료 · "+x.name);};
-    for(const x0 of found){const x=FR.trim(x0,form,MODELS);
+    const pm={...((cur.plan&&cur.plan.months)||{})};let pn=0;
+    found.filter(x=>x.t==="plan").forEach(x=>{const o=pm[x.month],lb=+x.month.slice(5)+"월 "+NM.plan;if(!x.date)x.date=T;if(x.date>FR.add(T,1)){log.push("✕ "+x.name+": 날짜가 오늘보다 뒤라 넣지 않았습니다");return;}if(o&&o.date>x.date){log.push("– "+x.name+": 더 최신인 "+fd(o.date)+" 자료가 있어 건너뜀");return;}pm[x.month]={name:x.name,date:x.date,items:x.items};pn++;log.push("✓ "+lb+" "+fd(x.date)+" 자료 · "+x.name);});
+    if(pn){Object.keys(pm).sort().slice(0,-4).forEach(k=>delete pm[k]);put["fresh-plan"]={...cur.plan,months:pm};}
+    for(const x0 of found.filter(x=>x.t!=="plan")){const x=FR.trim(x0,form,MODELS);
       if(x.t==="ord"){const cnt={};x0.rows.forEach(r=>{const k=r[0].slice(0,7);cnt[k]=(cnt[k]||0)+1;});const mo=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];x.rows=x.rows.filter(r=>r[0].slice(0,7)===mo);pickNew("fresh-ord-"+mo,x,cur.ord[mo],+mo.slice(5)+"월 "+NM.ord);}
       else pickNew("fresh-"+x.t,x,cur[x.t],NM[x.t]);}
     const ids=Object.keys(put);if(!ids.length){msg(m,"err",log.join("\n")||"올릴 자료가 없습니다");return;}
