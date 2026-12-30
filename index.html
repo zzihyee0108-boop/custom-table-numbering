@@ -382,6 +382,9 @@ function toDate(v){const t=String(v||"").trim().match(/^(\d{2,4})[-.\/년\s]+(\d
 function shipMonth(manual,due,od){if(manual){const t=String(manual).match(/(\d{4})\D+(\d{1,2})/);if(t)return{y:+t[1],m:+t[2]};}const d=toDate(due)||toDate(od);return d?{y:d.getFullYear(),m:d.getMonth()+1}:null;}
 function parseCode(code,qty){const t=String(code||"").trim().match(/^(.{9})(\d{5})(?:~(\d+))?$/);if(!t)return null;const s=+t[2];let e=t[3]?+t[3]:s+Math.max(+qty||1,1)-1;if(e<s)e=s+Math.max(+qty||1,1)-1;return{prefix:t[1],start:s,end:e};}
 function freeStart(used,q){let s=1;for(const k in used)if(used[k]&&+k>=s)s=+k+1;return s;}
+/* 완제품 모델명(품번 목록의 사용몸체가 '완제품'이거나 품번 자신. LT-1524RS처럼 상판 없는 몸체는 제외)으로 잡은 발주 = 상판을 붙여 완제품으로 입고 → 30번부터 채번 */
+const FIN_START=30;
+function isFinModel(m){return modelRows(m).some(x=>{const b=normM(x.body);return b==="완제품"||(b===normM(x.model)&&!/[RF]S(\(R\))?$/.test(b));});}
 function plan(rows,order){
   const used={};
   rows.forEach(r=>{if(r.status==="수정전"||(order.skip&&order.skip.includes(r.id)))return;const p=parseCode(r.status==="취소"?(r.cancelled||r.code):r.code,r.qty);if(!p)return;(used[p.prefix]=used[p.prefix]||{});for(let n=p.start;n<=p.end;n++)used[p.prefix][n]=true;});
@@ -393,7 +396,7 @@ function plan(rows,order){
   const codes=order.lines.map(()=>null);
   order.lines.forEach((l,i)=>{const f=info[i];if(!f||!l.keep)return;const p=parseCode(l.keep,l.keepQty||1);if(!p||p.prefix!==f.pre||p.end-p.start+1!==f.q)return;used[f.pre]=used[f.pre]||{};
     for(let n=p.start;n<=p.end;n++)if(used[f.pre][n])return;for(let n=p.start;n<=p.end;n++)used[f.pre][n]=true;codes[i]={code:l.keep,status:st};});
-  order.lines.forEach((l,i)=>{if(codes[i])return;if(l.exclude){codes[i]={code:"",status:"채번제외"};return;}const f=info[i];if(!f)return;used[f.pre]=used[f.pre]||{};const s=freeStart(used[f.pre],f.q);for(let n=s;n<s+f.q;n++)used[f.pre][n]=true;
+  order.lines.forEach((l,i)=>{if(codes[i])return;if(l.exclude){codes[i]={code:"",status:"채번제외"};return;}const f=info[i];if(!f)return;used[f.pre]=used[f.pre]||{};const s=Math.max(isFinModel(l.model)?FIN_START:1,freeStart(used[f.pre],f.q));for(let n=s;n<s+f.q;n++)used[f.pre][n]=true;
     codes[i]={code:f.pre+pad(s,5)+(f.q>1?"~"+(s+f.q-1):""),status:st};});
   if(bad.length)throw new Error("기종코드를 찾을 수 없는 모델명: "+bad.join(", "));
   const y=od.getFullYear(),m=od.getMonth()+1;let max=0;
