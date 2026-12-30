@@ -382,18 +382,24 @@ function toDate(v){const t=String(v||"").trim().match(/^(\d{2,4})[-.\/년\s]+(\d
 function shipMonth(manual,due,od){if(manual){const t=String(manual).match(/(\d{4})\D+(\d{1,2})/);if(t)return{y:+t[1],m:+t[2]};}const d=toDate(due)||toDate(od);return d?{y:d.getFullYear(),m:d.getMonth()+1}:null;}
 function parseCode(code,qty){const t=String(code||"").trim().match(/^(.{9})(\d{5})(?:~(\d+))?$/);if(!t)return null;const s=+t[2];let e=t[3]?+t[3]:s+Math.max(+qty||1,1)-1;if(e<s)e=s+Math.max(+qty||1,1)-1;return{prefix:t[1],start:s,end:e};}
 function freeStart(used,q){let s=1;for(const k in used)if(used[k]&&+k>=s)s=+k+1;return s;}
+/* 상판부착 완제품 입고(fin)는 30번부터. 일반 발주는 완제품 번호를 빼고 이어서 매기되, 이미 쓴 번호와는 겹치지 않게 함. */
+const FIN_START=30;
+function isFinModel(m){return modelRows(m).some(x=>String(x.body||"").trim()==="완제품");}
+function nextStart(used,fins,q,fin){if(fin)return Math.max(FIN_START,freeStart(used,q));
+  const own={};for(const k in used)if(used[k]&&!(fins&&fins[k]))own[k]=true;let s=freeStart(own,q);
+  for(let n=s;n<s+q;n++)if(used[n]){s=n+1;n=s-1;}return s;}
 function plan(rows,order){
-  const used={};
-  rows.forEach(r=>{if(r.status==="수정전"||(order.skip&&order.skip.includes(r.id)))return;const p=parseCode(r.status==="취소"?(r.cancelled||r.code):r.code,r.qty);if(!p)return;(used[p.prefix]=used[p.prefix]||{});for(let n=p.start;n<=p.end;n++)used[p.prefix][n]=true;});
+  const used={},fins={};
+  rows.forEach(r=>{if(r.status==="수정전"||(order.skip&&order.skip.includes(r.id)))return;const p=parseCode(r.status==="취소"?(r.cancelled||r.code):r.code,r.qty);if(!p)return;(used[p.prefix]=used[p.prefix]||{});for(let n=p.start;n<=p.end;n++){used[p.prefix][n]=true;if(r.fin)(fins[p.prefix]=fins[p.prefix]||{})[n]=true;}});
   RESV.forEach(x=>{const p=parseCode(x.code,1);if(!p)return;(used[p.prefix]=used[p.prefix]||{});for(let n=p.start;n<=p.end;n++)used[p.prefix][n]=true;});
   const od=toDate(order.date);if(!od)throw new Error("발주일을 입력하세요.");
   const sm=shipMonth(order.ship,order.due,order.date);const yc=SET.years[sm.y];if(!yc)throw new Error(sm.y+"년 년도코드가 없습니다.");
   const bad=[];const st=order.status||"정상";
   const info=order.lines.map(l=>{if(l.exclude)return null;const k=kindOf(l.model);if(!k){bad.push(l.model);return null;}const q=Math.max(parseInt(l.qty,10)||1,1);return{q,pre:k+SET.fixed+yc+MC[sm.m-1]};});
   const codes=order.lines.map(()=>null);
-  order.lines.forEach((l,i)=>{const f=info[i];if(!f||!l.keep)return;const p=parseCode(l.keep,l.keepQty||1);if(!p||p.prefix!==f.pre||p.end-p.start+1!==f.q)return;used[f.pre]=used[f.pre]||{};
-    for(let n=p.start;n<=p.end;n++)if(used[f.pre][n])return;for(let n=p.start;n<=p.end;n++)used[f.pre][n]=true;codes[i]={code:l.keep,status:st};});
-  order.lines.forEach((l,i)=>{if(codes[i])return;if(l.exclude){codes[i]={code:"",status:"채번제외"};return;}const f=info[i];if(!f)return;used[f.pre]=used[f.pre]||{};const s=freeStart(used[f.pre],f.q);for(let n=s;n<s+f.q;n++)used[f.pre][n]=true;
+  order.lines.forEach((l,i)=>{const f=info[i];if(!f||!l.keep)return;const p=parseCode(l.keep,l.keepQty||1);if(!p||p.prefix!==f.pre||p.end-p.start+1!==f.q)return;if(l.fin?p.start<FIN_START:l.keepFin)return;used[f.pre]=used[f.pre]||{};
+    for(let n=p.start;n<=p.end;n++)if(used[f.pre][n])return;for(let n=p.start;n<=p.end;n++){used[f.pre][n]=true;if(l.fin)(fins[f.pre]=fins[f.pre]||{})[n]=true;}codes[i]={code:l.keep,status:st};});
+  order.lines.forEach((l,i)=>{if(codes[i])return;if(l.exclude){codes[i]={code:"",status:"채번제외"};return;}const f=info[i];if(!f)return;used[f.pre]=used[f.pre]||{};const s=nextStart(used[f.pre],fins[f.pre],f.q,l.fin);for(let n=s;n<s+f.q;n++){used[f.pre][n]=true;if(l.fin)(fins[f.pre]=fins[f.pre]||{})[n]=true;}
     codes[i]={code:f.pre+pad(s,5)+(f.q>1?"~"+(s+f.q-1):""),status:st};});
   if(bad.length)throw new Error("기종코드를 찾을 수 없는 모델명: "+bad.join(", "));
   const y=od.getFullYear(),m=od.getMonth()+1;let max=0;
@@ -474,9 +480,9 @@ function autoMech(el,m){const s=el.querySelector('[data-k="bodyNote"]');if(!s||!
 let nLines=0;
 let uid=0;
 function addLine(){if(nLines>=10)return;nLines++;uid++;const d=document.createElement("div");d.className="line";d.dataset.i=nLines;
-  d.innerHTML=`<div class="ln">${nLines}<button class="del no-print" title="이 줄 삭제" data-del="1">×</button></div><div class="lf">${LF.map(([k,l,ph,w,t,o])=>`<label class="f ${w}">${l}${t==="sel"?`<select id="l${uid}-${k}" data-k="${k}"><option value="">선택</option>${o.map(v=>`<option>${v}</option>`).join("")}</select>`:t==="num"?`<input id="l${uid}-${k}" data-k="${k}" type="number" min="1" value="1">`:t==="in"?`<input id="l${uid}-${k}" data-k="${k}" class="up" autocomplete="off" list="${k==="model"?"dl-model":"dl-body"}" placeholder="${esc(ph)}">`:`<input id="l${uid}-${k}" data-k="${k}" autocomplete="off" placeholder="${esc(ph)}">`}</label>`).join("")}<label class="f exl" style="flex-direction:row;align-items:center;gap:6px;white-space:nowrap;grid-column:span 2;justify-self:start;width:auto;cursor:pointer"><input type="checkbox" data-k="exclude" style="width:auto">채번제외 (상판만 등)</label></div><div class="stamp"><span class="k">채번코드</span><span class="c">모델명을 입력하세요</span></div>`;
+  d.innerHTML=`<div class="ln">${nLines}<button class="del no-print" title="이 줄 삭제" data-del="1">×</button></div><div class="lf">${LF.map(([k,l,ph,w,t,o])=>`<label class="f ${w}">${l}${t==="sel"?`<select id="l${uid}-${k}" data-k="${k}"><option value="">선택</option>${o.map(v=>`<option>${v}</option>`).join("")}</select>`:t==="num"?`<input id="l${uid}-${k}" data-k="${k}" type="number" min="1" value="1">`:t==="in"?`<input id="l${uid}-${k}" data-k="${k}" class="up" autocomplete="off" list="${k==="model"?"dl-model":"dl-body"}" placeholder="${esc(ph)}">`:`<input id="l${uid}-${k}" data-k="${k}" autocomplete="off" placeholder="${esc(ph)}">`}</label>`).join("")}<label class="f fin" style="flex-direction:row;align-items:center;gap:6px;white-space:nowrap;grid-column:span 2;justify-self:start;width:auto;cursor:pointer"><input type="checkbox" data-k="fin" style="width:auto">상판부착 완제품 입고 (30번부터)</label><label class="f exl" style="flex-direction:row;align-items:center;gap:6px;white-space:nowrap;grid-column:span 2;justify-self:start;width:auto;cursor:pointer"><input type="checkbox" data-k="exclude" style="width:auto">채번제외 (상판만 등)</label></div><div class="stamp"><span class="k">채번코드</span><span class="c">모델명을 입력하세요</span></div>`;
   $("#lines").appendChild(d);fillLineLists(d);
-  d.querySelector('[data-k="model"]').addEventListener("change",()=>{autoBody(d);fillLineLists(d);preview();});}
+  d.querySelector('[data-k="model"]').addEventListener("change",e=>{d.querySelector('[data-k="fin"]').checked=isFinModel(e.target.value);autoBody(d);fillLineLists(d);preview();});}
 function validate(){document.querySelectorAll(".bad").forEach(e=>e.classList.remove("bad"));const miss=[];const flag=(el,name)=>{el.classList.add("bad");miss.push(name);};
   [["#f-date","발주일"],["#f-cust","납품처"],["#f-orderer","발주자"],["#f-mgr","납품처담당자"],["#f-tel","연락처"]].forEach(([id,n])=>{if(!$(id).value.trim())flag($(id),n);});
   if(!$("#f-asap").checked&&!$("#f-due").value)flag($("#f-due"),"납품요청일");
@@ -498,7 +504,7 @@ function preview(){syncDueMin();
     const ex=el.querySelector('[data-k="exclude"]').checked,kind=kindOf(m),code=p&&p.codes[j]?p.codes[j].code:"";j++;
     if(ex){st.className="stamp";k.textContent="채번제외";c.textContent="번호 없음";}
     else if(!kind){st.className="stamp bad";k.textContent="모델 목록에 없음";c.textContent="관리자 탭에서 모델을 추가하세요";}
-    else{st.className="stamp est";k.textContent="예상 · 시리얼 "+kind+(p?" · 출고월 "+p.ship:"");c.textContent=code||"발주일을 입력하세요";}
+    else{st.className="stamp est";k.textContent="예상 · 시리얼 "+kind+(p?" · 출고월 "+p.ship:"")+(el.querySelector('[data-k="fin"]').checked?" · 완제품":"");c.textContent=code||"발주일을 입력하세요";}
   });
 }
 function msg(el,cls,t){el.innerHTML="";if(!t)return;const d=document.createElement("div");d.className="msg "+cls;d.textContent=t;el.appendChild(d);}
@@ -516,9 +522,9 @@ async function submit(){wrote=[];
     $("#submit").textContent="등록 중…";
     const rows=await freshRows();
     if(editing){const olds=rows.filter(r=>orderKey(r)===editing.key&&r.status!=="취소"&&r.status!=="수정전");o.status="수정";o.base=String(editing.no).split("-").slice(0,2).join("-");o.baseYear=editing.year;o.skip=olds.map(r=>r.id);
-      o.lines.forEach((l,i)=>{const src=olds.find(r=>r.line===l.srcLine);l.keep=src&&src.code?src.code:"";l.keepQty=src?src.qty:1;});o.date=o.date||editing.date;}
+      o.lines.forEach((l,i)=>{const src=olds.find(r=>r.line===l.srcLine);l.keep=src&&src.code?src.code:"";l.keepQty=src?src.qty:1;l.keepFin=!!(src&&src.fin);});o.date=o.date||editing.date;}
     const p=plan(rows,o);const by=user?await user.id():null;const at=new Date().toISOString();
-    const out=o.lines.map((l,i)=>({id:p.year+"-"+p.no+"-"+(i+1)+"-"+TAB.slice(1,6),no:p.no,year:p.year,line:i+1,date:o.date,cust:o.cust,orderer:o.orderer,mgr:o.mgr,tel:o.tel,due:o.due,ship:p.ship,model:l.model.toUpperCase(),qty:Math.max(parseInt(l.qty,10)||1,1),body:l.body,special:l.special,cool:l.cool,bodySize:l.bodySize,topChange:l.topChange,bodyNote:l.bodyNote,topSize:l.topSize,topNote:l.topNote,note:i===0?o.note:"",code:p.codes[i].code,status:p.codes[i].status,by:by||"",at}));
+    const out=o.lines.map((l,i)=>({id:p.year+"-"+p.no+"-"+(i+1)+"-"+TAB.slice(1,6),no:p.no,year:p.year,line:i+1,date:o.date,cust:o.cust,orderer:o.orderer,mgr:o.mgr,tel:o.tel,due:o.due,ship:p.ship,model:l.model.toUpperCase(),qty:Math.max(parseInt(l.qty,10)||1,1),body:l.body,special:l.special,cool:l.cool,bodySize:l.bodySize,topChange:l.topChange,bodyNote:l.bodyNote,topSize:l.topSize,topNote:l.topNote,note:i===0?o.note:"",code:p.codes[i].code,status:p.codes[i].status,...(l.fin&&!l.exclude?{fin:true}:{}),by:by||"",at}));
     const pats=editing?rows.filter(r=>orderKey(r)===editing.key&&r.status!=="취소"&&r.status!=="수정전").map(r=>[r.id,{status:"수정전",memo:((r.memo?r.memo+" / ":"")+p.no+"로 수정 "+at.slice(0,16).replace("T"," "))}]):[];
     if(mode==="db"&&db&&db.commit){/* 구글 시트: 잠금 확인과 저장을 한 번에 (다 되거나 하나도 안 되거나) */
       await db.commit(TAB,"locks/numbering",out.map(r=>{const{id,...b}=r;return{op:"set",path:"lines/"+id,data:b};}).concat(pats.map(([id,x])=>({op:"update",path:"lines/"+id,data:x}))));
@@ -641,7 +647,7 @@ async function openEdit(k){const ls=ROWS.filter(r=>orderKey(r)===k&&r.status!=="
   $("#f-date").value=/^\d{4}-\d{2}-\d{2}$/.test(h.date)?h.date:"";$("#f-date").dataset.auto="";$("#f-cust").value=h.cust||"";$("#f-orderer").value=h.orderer||"";$("#f-mgr").value=h.mgr||"";$("#f-tel").value=h.tel||"";$("#f-note").value=h.note||"";
   if(/^\d{4}-\d{2}-\d{2}$/.test(h.due||""))$("#f-due").value=h.due;
   $("#lines").innerHTML="";nLines=0;uid=0;
-  ls.forEach(r=>{addLine();const el=$("#lines").lastElementChild;el.dataset.src=r.line;LF.forEach(([key])=>{const f=el.querySelector(`[data-k="${key}"]`);if(f&&r[key]!=null)f.value=r[key];});el.querySelector('[data-k="exclude"]').checked=r.status==="채번제외";});
+  ls.forEach(r=>{addLine();const el=$("#lines").lastElementChild;el.dataset.src=r.line;LF.forEach(([key])=>{const f=el.querySelector(`[data-k="${key}"]`);if(f&&r[key]!=null)f.value=r[key];});el.querySelector('[data-k="exclude"]').checked=r.status==="채번제외";el.querySelector('[data-k="fin"]').checked=!!r.fin;});
   try{pending=(await getDrawings(k)).map(d=>({name:d.name,data:d.data}));}catch(e){pending=[];}renderThumbs();
   $("#edtitle").textContent="발주 "+h.no+" 수정 · "+(h.cust||"");$("#submit").textContent="수정본 저장";
   $("#edbody").appendChild($("#v-new"));$("#v-new").hidden=false;try{$("#edlg").showModal();}catch(e){$("#edlg").setAttribute("open","");}preview();}
